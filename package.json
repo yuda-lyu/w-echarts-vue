@@ -1,12 +1,12 @@
 {
   "name": "w-echarts-vue",
-  "version": "1.0.67",
+  "version": "1.0.68",
   "main": "dist/w-echarts-vue.umd.js",
   "dependencies": {
     "echarts": "^6.1.0",
     "echarts-gl": "^2.1.0",
-    "w-component-vue": "^2.5.87",
-    "wsemi": "^1.9.95"
+    "w-component-vue": "^2.5.90",
+    "wsemi": "^1.9.103"
   },
   "devDependencies": {
     "@vue/cli-plugin-babel": "^5.0.8",
