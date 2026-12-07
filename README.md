@@ -11,8 +11,26 @@ A vue component for echarts.
 
 Echarts(full build) and echarts-gl(3D charts) are bundled in this package, no need to load them from cdn.
 
-## Documentation
-To view documentation or get support, visit [docs](https://yuda-lyu.github.io/w-echarts-vue/global.html).
+## 定位
+
+以Vue2封裝ECharts與ECharts GL之圖表元件套件
+
+## 何時用 / 不適用
+
+- 適用:以 ECharts 的 `options` 畫 2D 圖表,或用 ECharts GL 畫 `bar3D`、`scatter3D`、`surface` 等 3D 圖表
+- 適用:不想另外自 CDN 載入 ECharts(本體與 GL 已打包在內),並需要轉發全部圖表事件、以 `getChart()` 取得內部實例
+- 不適用:要用 Highcharts 或 Highstock 者請用 w-highcharts-vue
+- 不適用:只要長條、圓餅、玫瑰圖等現成設定者,請用 w-plot-vue
+
+## API 一覽
+
+<!-- wpt:api:start files=components/WEchartsVue.vue -->
+
+| 名稱 | 參數 | 說明 |
+| --- | --- | --- |
+| WEchartsVue | [options], [theme], [initOptions], [updateOptions], [group], [manualUpdate], [loading], [loadingOptions], [autoresize] | echarts繪圖組件, 已內含echarts全量圖表與組件, 以及echarts-gl之3D圖表(bar3D, line3D, scatter3D, surface等), 不須自cdn額外引用 事件:* |
+
+<!-- wpt:api:end -->
 
 ## Example
 To view some examples for more understanding, visit examples:
@@ -94,6 +112,34 @@ new Vue({
 })
 ```
 
+## 用法
+
+元件沒有預設高度,須給尺寸(改寫自本 README〈Components〉與 `src/AppZoneWEchartsVue.vue`):
+
+```vue
+<template>
+    <w-echarts-vue style="width:620px; height:300px;" :options="options"></w-echarts-vue>
+</template>
+
+<script>
+import WEchartsVue from 'w-echarts-vue'
+
+export default {
+    components: { WEchartsVue },
+    data: function() {
+        return {
+            options: {
+                title: { text: 'sales' },
+                xAxis: { type: 'category', data: ['a', 'b', 'c'] },
+                yAxis: { type: 'value' },
+                series: [{ type: 'bar', data: [5, 20, 36] }],
+            },
+        }
+    },
+}
+</script>
+```
+
 ## Components
 
 | component | tag | description |
@@ -128,3 +174,6 @@ Use `getChart` for accessing the inner chart instance:
 //chart, an instance of echarts.ECharts, returns null before initialization
 let chart = this.$refs.ec.getChart()
 ```
+
+## Documentation
+To view documentation or get support, visit [docs](https://yuda-lyu.github.io/w-echarts-vue/global.html).
