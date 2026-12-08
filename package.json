@@ -1,13 +1,13 @@
 {
   "name": "w-echarts-vue",
-  "version": "1.0.72",
+  "version": "1.0.73",
   "description": "以Vue2封裝ECharts與ECharts GL之圖表元件套件",
   "main": "dist/w-echarts-vue.umd.js",
   "dependencies": {
     "echarts": "^6.1.0",
     "echarts-gl": "^2.1.0",
-    "w-component-vue": "^2.5.94",
-    "wsemi": "^1.9.108"
+    "w-component-vue": "^2.5.95",
+    "wsemi": "^1.9.109"
   },
   "devDependencies": {
     "@vue/cli-plugin-babel": "^5.0.8",
@@ -21,7 +21,7 @@
     "eslint-plugin-promise": "^6.1.1",
     "eslint-plugin-vue": "^9.10.0",
     "vue": "^2.7.16",
-    "w-package-tools": "^1.1.39"
+    "w-package-tools": "^1.1.40"
   },
   "scripts": {
     "serve": "vue-cli-service serve",
