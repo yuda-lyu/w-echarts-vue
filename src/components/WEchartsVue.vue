@@ -7,7 +7,7 @@
 import domResize from 'w-component-vue/src/js/domResize.mjs'
 import iniEcharts from '../js/iniEcharts.mjs'
 import parseAutoresize from '../js/parseAutoresize.mjs'
-import isPropUnchanged from '../js/isPropUnchanged.mjs'
+import isPropUnchanged from 'w-component-vue/src/js/isPropUnchanged.mjs'
 import getContainerSize from '../js/getContainerSize.mjs'
 
 

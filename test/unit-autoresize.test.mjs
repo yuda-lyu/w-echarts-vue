@@ -1,7 +1,6 @@
 import assert from 'assert'
 import getContainerSize from '../src/js/getContainerSize.mjs'
 import parseAutoresize from '../src/js/parseAutoresize.mjs'
-import isPropUnchanged from '../src/js/isPropUnchanged.mjs'
 
 
 describe('getContainerSize', function() {
@@ -92,40 +91,6 @@ describe('parseAutoresize', function() {
         let b = parseAutoresize({ onResize: () => {} })
         assert.strictEqual(a.enabled, b.enabled)
         assert.strictEqual(a.throttle, b.throttle)
-    })
-
-})
-
-
-describe('isPropUnchanged', function() {
-
-    it('內容相同之不同物件(模板物件字面值)視為未變更', function() {
-        assert.strictEqual(isPropUnchanged({ renderer: 'svg' }, { renderer: 'svg' }), true)
-    })
-
-    it('內容相同之巢狀物件與陣列視為未變更(例如theme之color陣列)', function() {
-        assert.strictEqual(isPropUnchanged({ color: ['#c23531', '#2f4554'] }, { color: ['#c23531', '#2f4554'] }), true)
-    })
-
-    it('同一物件參照視為已變更(deep watcher偵測到物件內部異動)', function() {
-        let o = { renderer: 'svg' }
-        assert.strictEqual(isPropUnchanged(o, o), false)
-    })
-
-    it('內容不同之物件視為已變更', function() {
-        assert.strictEqual(isPropUnchanged({ renderer: 'svg' }, { renderer: 'canvas' }), false)
-        assert.strictEqual(isPropUnchanged({ color: ['#c23531'] }, { color: ['#2f4554'] }), false)
-    })
-
-    it('原始值相同視為未變更, 不同視為已變更', function() {
-        assert.strictEqual(isPropUnchanged('dark', 'dark'), true)
-        assert.strictEqual(isPropUnchanged('dark', ''), false)
-    })
-
-    it('物件與原始值、null之間視為已變更', function() {
-        assert.strictEqual(isPropUnchanged({ color: [] }, 'dark'), false)
-        assert.strictEqual(isPropUnchanged(null, {}), false)
-        assert.strictEqual(isPropUnchanged({}, null), false)
     })
 
 })
