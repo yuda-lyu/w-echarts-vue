@@ -1160,8 +1160,6 @@ export default {
                     }]
                 },
             },
-            'actions': [
-            ],
         }
     },
 }
