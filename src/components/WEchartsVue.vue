@@ -24,16 +24,16 @@ let echarts = iniEcharts()
  *
  * 注意: 組件本身不帶預設高度, 須由外部給予寬高(例如style="width:620px; height:300px;"), 否則因高度為0而看不見圖形
  *
- * @vue-prop {Object} [options={}] 輸入echarts設定物件，即echarts之option，預設{}。變更時自動重繪：給予新物件(參照改變)採整體置換(notMerge)，原物件內變更(mutation)採合併更新，與vue-echarts語意一致
- * @vue-prop {String|Object} [theme=''] 輸入echarts主題字串或主題設定物件，字串為已使用echarts.registerTheme註冊之主題名稱，變更時會自動銷毀重建圖表，內容相同之新物件(例如模板物件字面值於每次重繪產生者)不視為變更，預設''
+ * @vue-prop {Object} [options={}] 輸入echarts設定物件，即echarts之option，預設{}。變更時自動重繪：給予新物件(參照改變)採整體置換(notMerge)，原物件內變更(mutation)採合併更新，與vue-echarts語意一致；合併更新時echarts不移除既有之series等元件，故於原物件內刪減series者舊系列仍會顯示，須改給新物件，或以updateOptions給{replaceMerge:['series']}
+ * @vue-prop {String|Object} [theme=''] 輸入echarts主題字串或主題設定物件，字串為已使用echarts.registerTheme註冊之主題名稱，變更時會自動銷毀重建圖表，主題設定物件內之變更(mutation)亦同，內容相同之新物件(例如模板物件字面值於每次重繪產生者)不視為變更，預設''
  * @vue-prop {Object} [initOptions={}] 輸入echarts初始化設定物件，即echarts.init之opts，可設定renderer('canvas'或'svg')、locale、devicePixelRatio等，變更時會自動銷毀重建圖表，內容相同之新物件不視為變更，預設{}
  * @vue-prop {Object} [updateOptions={}] 輸入echarts更新設定物件，即echarts之setOption之opts，可設定notMerge、replaceMerge、lazyUpdate等，預設{}
  * @vue-prop {String} [group=''] 輸入圖表群組名稱字串，供echarts.connect跨圖表連動使用，預設''
- * @vue-prop {Boolean} [manualUpdate=false] 輸入是否關閉options之深度監聽布林值，若為true則變更options不會自動重繪，須自行取得實例呼叫setOption更新，適用於資料量龐大時，預設false
+ * @vue-prop {Boolean} [manualUpdate=false] 輸入是否關閉options之深度監聽布林值，若為true則不走訪options內容且變更options不會自動重繪，須自行取得實例呼叫setOption更新，適用於資料量龐大時，由true改為false之當下不重繪(同時於原物件內所做之變更亦不計)，其後變更options才自動重繪，預設false
  * @vue-prop {Boolean} [loading=false] 輸入是否顯示讀取中動畫布林值，預設false
  * @vue-prop {Object} [loadingOptions={}] 輸入讀取中動畫設定物件，即echarts之showLoading之opts，可設定text、color、maskColor等，內容相同之新物件不視為變更，預設{}
- * @vue-prop {Boolean|Object} [autoresize=true] 輸入是否於容器尺寸改變時自動重繪布林值，亦可給物件設定{throttle,onResize}，throttle為節流毫秒數(取整，0為不節流)預設100，onResize為圖表依新尺寸重繪後之通知函數(呼叫時已完成繪製，可直接讀取新版面)，容器尺寸與圖表一致或容器隱藏(寬或高為0)時不重繪亦不通知，僅啟用狀態或throttle改變時才重新綁定監聽，預設true
- * @vue-event {Object} * 對外轉發echarts之全部事件，例如click、mouseover、legendselectchanged、datazoom、finished等，回傳事件參數物件；zrender事件以zr:前綴綁定，例如@zr:click
+ * @vue-prop {Boolean|Object} [autoresize=true] 輸入是否於容器尺寸改變時自動重繪布林值，亦可給物件設定{throttle,onResize}，throttle為節流毫秒數(取整，0為不節流，超過計時器上限2147483647視為未給)預設100，onResize為圖表依新尺寸重繪後之通知函數(呼叫時已完成繪製，可直接讀取新版面)，容器尺寸與圖表一致或容器隱藏(寬或高為0)時不重繪亦不通知，僅啟用狀態或throttle改變時(含原物件內變更)才重新綁定監聽，預設true
+ * @vue-event {Object} * 對外轉發echarts之全部事件，例如click、mouseover、legendselectchanged、datazoom、finished等，回傳事件參數物件；zrender事件以zr:前綴綁定，例如@zr:click；掛載後增減之監聽隨之生效，修飾字.once只觸發一次(圖表重建後亦不再觸發)，.capture與.passive對組件事件無作用
  */
 export default {
     directives: {
@@ -42,7 +42,7 @@ export default {
     props: {
         options: {
             type: Object,
-            default: () => {},
+            default: () => ({}),
         },
         theme: {
             type: [String, Object],
@@ -50,11 +50,11 @@ export default {
         },
         initOptions: {
             type: Object,
-            default: () => {},
+            default: () => ({}),
         },
         updateOptions: {
             type: Object,
-            default: () => {},
+            default: () => ({}),
         },
         group: {
             type: String,
@@ -70,7 +70,7 @@ export default {
         },
         loadingOptions: {
             type: Object,
-            default: () => {},
+            default: () => ({}),
         },
         autoresize: {
             type: [Boolean, Object],
@@ -104,33 +104,48 @@ export default {
     },
     watch: {
 
-        options: {
+        options: function(nv, ov) {
+            let vo = this
+
+            //參照未變, 為原物件內變更(例如$set新增鍵), 由optionsAuto處理
+            if (nv === ov) {
+                return
+            }
+
+            //manualUpdate, 關閉自動重繪
+            if (vo.manualUpdate) {
+                return
+            }
+
+            //updateChart, 參照改變(給予新物件)採整體置換
+            vo.updateChart(true)
+
+        },
+
+        optionsAuto: {
             deep: true,
             handler: function(nv, ov) {
-                let vo = this
 
-                //manualUpdate, 關閉自動重繪
-                if (vo.manualUpdate) {
+                //參照改變由options處理, 切換manualUpdate(與null互換)不重繪
+                if (nv !== ov || !nv) {
                     return
                 }
 
-                //check
-                if (!vo.chart) {
-                    return
-                }
-
-                //setOption, 參照改變(給予新物件)採整體置換, 原物件內變更採合併更新, 與vue-echarts語意一致
-                vo.chart.setOption(nv || {}, { notMerge: nv !== ov, ...vo.updateOptions })
+                //updateChart, 原物件內變更採合併更新
+                this.updateChart(false)
 
             },
         },
 
-        theme: function(nv, ov) {
-            //模板物件字面值每次重繪皆為新物件, 內容相同時不重建
-            if (isPropUnchanged(nv, ov)) {
-                return
-            }
-            this.reinit()
+        theme: {
+            deep: true,
+            handler: function(nv, ov) {
+                //模板物件字面值每次重繪皆為新物件, 內容相同時不重建
+                if (isPropUnchanged(nv, ov)) {
+                    return
+                }
+                this.reinit()
+            },
         },
 
         initOptions: {
@@ -145,9 +160,9 @@ export default {
         },
 
         group: function(nv) {
-            let vo = this
-            if (vo.chart) {
-                vo.chart.group = nv || ''
+            let chart = this.getChart()
+            if (chart) {
+                chart.group = nv || ''
             }
         },
 
@@ -166,21 +181,37 @@ export default {
             },
         },
 
-        autoresize: function(nv, ov) {
-            let vo = this
+        autoresize: {
+            deep: true,
+            handler: function(nv) {
+                let vo = this
 
-            //僅於啟用狀態或節流毫秒數改變時更換設定(v-domresize隨之重建偵測器); onResize於觸發時才讀取, 故模板物件字面值(每次重繪皆為新物件)或更換onResize皆不需更換
-            let arNew = parseAutoresize(nv)
-            let arOld = parseAutoresize(ov)
-            if (arNew.enabled === arOld.enabled && arNew.throttle === arOld.throttle) {
-                return
-            }
+                //僅於啟用狀態或節流毫秒數改變時更換設定(v-domresize隨之重建偵測器); onResize於觸發時才讀取, 故模板物件字面值(每次重繪皆為新物件)或更換onResize皆不需更換
+                //與使用中之設定比較而不與舊值比較, 因原物件內變更時新舊值為同一參照; 停用時設定為false, 其throttle為undefined, 故比較throttle即含啟用狀態
+                let opt = vo.genResizeOpt(nv)
+                if (opt.throttle === vo.resizeOpt.throttle) {
+                    return
+                }
 
-            vo.resizeOpt = vo.genResizeOpt(nv)
+                vo.resizeOpt = opt
+            },
+        },
+
+        //父組件每次重繪皆可能產生新的$listeners, 由syncEvents比對事件名稱後增減
+        $listeners: function() {
+            this.syncEvents()
         },
 
     },
     computed: {
+
+        /**
+         * 供深度監聽之options, manualUpdate為true時為null, 使監聽不走訪options內容(內部使用)
+         */
+        optionsAuto: function() {
+            return this.manualUpdate ? null : this.options
+        },
+
     },
     methods: {
 
@@ -210,27 +241,77 @@ export default {
             //setOption
             chart.setOption(vo.options || {}, vo.updateOptions || {})
 
-            //事件轉發, 由$listeners綁定echarts事件, zr:前綴綁定zrender事件
-            Object.keys(vo.$listeners || {}).forEach((key) => {
-
-                //k, 剝除Vue事件修飾前綴(~為once, &為passive, !為capture)
-                let k = key.replace(/^[~!&]+/, '')
-
-                //fn
-                let fn = vo.$listeners[key]
-
-                //on
-                if (k.indexOf('zr:') === 0) {
-                    chart.getZr().on(k.slice(3), fn)
-                }
-                else {
-                    chart.on(k, fn)
-                }
-
-            })
+            //syncEvents, 新圖表尚未綁定任何事件
+            vo.events = new Map()
+            vo.syncEvents()
 
             //updateLoading
             vo.updateLoading()
+
+        },
+
+        /**
+         * 使圖表綁定之事件與$listeners一致(內部使用)
+         *
+         * 圖表上每個事件名稱只綁一個轉發函數, 觸發時以$emit交由Vue分派至各監聽函數, 故更換監聽函數與修飾字.once之語意皆同Vue之組件事件
+         */
+        syncEvents: function() {
+            let vo = this
+
+            //chart
+            let chart = vo.getChart()
+            if (!chart) {
+                return
+            }
+
+            //names, 剝除Vue事件修飾前綴(~為once, &為passive, !為capture)
+            let names = new Set(Object.keys(vo.$listeners).map((key) => key.replace(/^[~!&]+/, '')))
+
+            //call, zr:前綴為zrender事件, 其餘為echarts事件
+            let call = (method, name, fn) => {
+                if (name.indexOf('zr:') === 0) {
+                    chart.getZr()[method](name.slice(3), fn)
+                }
+                else {
+                    chart[method](name, fn)
+                }
+            }
+
+            //off
+            vo.events.forEach((fn, name) => {
+                if (!names.has(name)) {
+                    call('off', name, fn)
+                    vo.events.delete(name)
+                }
+            })
+
+            //on
+            names.forEach((name) => {
+                if (!vo.events.has(name)) {
+                    let fn = (...args) => {
+                        vo.$emit(name, ...args)
+                    }
+                    call('on', name, fn)
+                    vo.events.set(name, fn)
+                }
+            })
+
+        },
+
+        /**
+         * 以目前options更新圖表, notMerge為是否整體置換布林值, updateOptions有給notMerge者以其為準(內部使用)
+         */
+        updateChart: function(notMerge) {
+            let vo = this
+
+            //chart
+            let chart = vo.getChart()
+            if (!chart) {
+                return
+            }
+
+            //setOption, 新物件採整體置換而原物件內變更採合併更新, 與vue-echarts語意一致
+            chart.setOption(vo.options || {}, { notMerge, ...vo.updateOptions })
 
         },
 
@@ -254,17 +335,18 @@ export default {
         updateLoading: function() {
             let vo = this
 
-            //check
-            if (!vo.chart) {
+            //chart
+            let chart = vo.getChart()
+            if (!chart) {
                 return
             }
 
-            //showLoading, hideLoading
+            //showLoading, hideLoading, echarts會將預設值寫入傳入之設定物件, 故給予複本, 避免改到使用端物件而使watcher誤判內容已變更
             if (vo.loading) {
-                vo.chart.showLoading('default', vo.loadingOptions || {})
+                chart.showLoading('default', { ...vo.loadingOptions })
             }
             else {
-                vo.chart.hideLoading()
+                chart.hideLoading()
             }
 
         },
@@ -300,7 +382,7 @@ export default {
             let vo = this
 
             //chart
-            let chart = vo.chart
+            let chart = vo.getChart()
             if (!chart) {
                 return null
             }
@@ -323,7 +405,7 @@ export default {
             let vo = this
 
             //chart
-            let chart = vo.chart
+            let chart = vo.getChart()
             if (!chart) {
                 return
             }
@@ -350,22 +432,24 @@ export default {
             let vo = this
 
             //dispose
-            if (vo.chart) {
-                vo.chart.dispose()
-                vo.chart = null
+            let chart = vo.getChart()
+            if (chart) {
+                chart.dispose()
             }
+            vo.chart = null
 
         },
 
         /**
          * 取得內部echarts實例, 供外部呼叫echarts原生方法(setOption, resize, getDataURL, dispatchAction等)之用
          * 因echarts實例於組件掛載後才建立, 故初始化前呼叫會回傳null
+         * 實例由組件於卸載時dispose, 不須自行呼叫; 若自行dispose則視為無圖表而回傳null, 組件不再更新圖表, 至theme或initOptions變更時才重建
          *
-         * @returns {Object|null} 回傳echarts實例物件, 若尚未初始化則回傳null
+         * @returns {Object|null} 回傳echarts實例物件, 若尚未初始化或已dispose則回傳null
          */
         getChart: function() {
-            let vo = this
-            return vo.chart || null
+            let chart = this.chart
+            return chart && !chart.isDisposed() ? chart : null
         },
 
     },

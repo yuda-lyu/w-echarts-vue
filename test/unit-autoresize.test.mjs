@@ -74,6 +74,15 @@ describe('parseAutoresize', function() {
         assert.strictEqual(parseAutoresize({ throttle: '50' }).throttle, 100)
     })
 
+    it('throttle超過計時器上限2147483647時視為未給而用預設100, 恰為上限者保留', function() {
+        //spec: 「未給、非有限數字或超過計時器上限2147483647時為100」
+        assert.strictEqual(parseAutoresize({ throttle: 2147483647 }).throttle, 2147483647)
+        assert.strictEqual(parseAutoresize({ throttle: 2147483647.4 }).throttle, 2147483647)
+        assert.strictEqual(parseAutoresize({ throttle: 2147483647.5 }).throttle, 100)
+        assert.strictEqual(parseAutoresize({ throttle: 2147483648 }).throttle, 100)
+        assert.strictEqual(parseAutoresize({ throttle: 1e300 }).throttle, 100)
+    })
+
     it('onResize非函數時為null', function() {
         assert.strictEqual(parseAutoresize({ onResize: 'x' }).onResize, null)
     })

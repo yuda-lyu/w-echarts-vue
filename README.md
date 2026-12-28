@@ -175,5 +175,37 @@ Use `getChart` for accessing the inner chart instance:
 let chart = this.$refs.ec.getChart()
 ```
 
+### 更新 options
+
+| 使用端之改法 | 更新方式 |
+| --- | --- |
+| 給新物件(`this.options = {...}`) | 整體置換(`notMerge: true`),新物件沒有之系列即移除 |
+| 在原物件內修改(`this.options.series[0].data.push(1)`) | 合併更新(`notMerge: false`) |
+| `manualUpdate` 為 `true` | 不更新,也不走訪 `options` 之內容;由使用端以 `getChart().setOption(...)` 更新 |
+
+- 合併更新時,ECharts 不移除既有之系列:在原物件內刪掉 `series` 之一項後,該系列仍會顯示.要移除者擇一:改給新物件,或給 `:updateOptions="{ replaceMerge: ['series'] }"`.
+- `updateOptions` 有給 `notMerge` 者,以其為準.
+- 資料量大時(例如數萬點之 `[x, y]` 資料)建議用 `manualUpdate`;由 `true` 改為 `false` 之當下不重繪,其後變更 `options` 才自動重繪.
+
+### 事件
+
+- ZRender 事件以 `zr:` 前綴綁定,例如 `@zr:click`.
+- 掛載後增減之監聽(例如以 `v-on="listeners"` 給予,而 `listeners` 改變)隨之生效.
+- `.once` 只觸發一次,圖表因 `theme` 或 `initOptions` 變更而重建後亦不再觸發.`.capture`、`.passive` 為 DOM 事件之修飾字,對元件事件無作用.
+
+## Breaking changes
+
+版本晚於 1.0.96:
+
+- **`manualUpdate` 由 `true` 改為 `false` 時,同時在原物件內所做之修改不重繪**:原本會重繪.請於改為 `false` 之後(`$nextTick`)再修改,或同時改給新物件.
+- **在原物件內修改 `theme` 會重建圖表**:原本不生效,須改給新物件.不要重建者,請勿修改已傳入之 `theme` 物件.
+- **在原物件內修改 `autoresize` 之 `throttle` 會生效**:原本仍用舊值.
+- **`autoresize` 之 `throttle` 超過 2147483647 時視為未給,以預設 100 毫秒節流**:原本變成完全不節流.
+- **`.once` 只觸發一次**:原本每次都觸發.每次都要收到者,請移除 `.once`.
+- **掛載後新增之監聽會收到事件,移除者不再收到**:原本只有掛載當時之監聽有效.
+- **自行呼叫 `getChart().dispose()` 後,`getChart()` 回傳 `null`**:原本仍回傳已釋放之實例.取用前請先判斷是否為 `null`.
+- **`options`、`initOptions`、`updateOptions`、`loadingOptions` 未給時,元件內之值為 `{}`**:原本為 `undefined`.
+- **傳入之 `loadingOptions` 不再被寫入 ECharts 之預設值**:原本會多出 `textColor` 等鍵.要取用預設值者請自行給予.
+
 ## Documentation
 To view documentation or get support, visit [docs](https://yuda-lyu.github.io/w-echarts-vue/global.html).

@@ -18,6 +18,7 @@
 
 ## 3. 真瀏覽器驗證之 harness 作法（2026-09-25 記載；Playwright 取得方式依現況修訂）
 
-- 本套件不宣告 playwright 相依。需要真瀏覽器驗證時，依自有套件慣例經 `w-playwright` 取得（各套件 2026-11-13 起遷移，見 w-component-vue 規則帳本四）；原作法「以 `createRequire` 借用 w-screenctl repo 之 playwright」已不採。
+- 固定之 e2e 測試為 `test/e2e-WEchartsVue.test.mjs`(啟動、編譯與開頁在 `test/tools/e2e-setup.mjs`),落地方式見規則帳本 R7;以下為另做臨時驗證時之作法。
+- 真瀏覽器一律經 `w-playwright`(2026-12-28 起列於 `devDependencies`)取得，不直接用 playwright（各套件 2026-11-13 起遷移，見 w-component-vue 規則帳本四）；原作法「以 `createRequire` 借用 w-screenctl repo 之 playwright」已不採。
 - **harness 型式**（不需 bundler，直接測組件原始碼）：`page.setContent` ＋ `addScriptTag` 載入 `node_modules/vue/dist/vue.js`（完整版，2.7.16）＋ `node_modules/echarts/dist/echarts.js` ＋ SFC 之 `<script>` 區塊（import 改寫為全域變數）。
 - headless 預設加 `--hide-scrollbars`；捲軸寬度會影響量測時，傳 `ignoreDefaultArgs: ['--hide-scrollbars']`（2026-09-25 於 Playwright 1.62.1 實測；改經 w-playwright 後之旗標傳法未重驗）。

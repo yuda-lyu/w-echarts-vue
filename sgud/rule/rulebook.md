@@ -9,13 +9,62 @@
 
 | 站點(`watch`鍵) | 判定為未變更時略過之動作 | 判準 |
 |---|---|---|
-| `theme` | 重建圖表(`reinit`) | 已套 |
+| `theme`(deep) | 重建圖表(`reinit`) | 已套 |
 | `initOptions`(deep) | 重建圖表(`reinit`) | 已套 |
 | `loadingOptions`(deep) | 重新顯示讀取中動畫(`updateLoading`) | 已套 |
-| `options`(deep) | — | 刻意不套:同一參照之內部異動須以合併更新處理,新物件以整體置換處理(`notMerge: nv !== ov`) |
+| `options`、`optionsAuto`(deep) | — | 刻意不套:新物件以整體置換處理,同一參照之內部異動以合併更新處理(R2) |
 | `group`、`loading` | — | 刻意不套:字串與布林prop,無新物件問題 |
-| `autoresize` | — | 刻意不套:以`parseAutoresize`比較啟用狀態與節流,物件內之`onResize`函數不列入比較 |
+| `autoresize`(deep) | — | 刻意不套:與使用中之設定比較啟用狀態與節流,物件內之`onResize`函數不列入比較(R5) |
+| `$listeners` | — | 刻意不套:每次重繪皆為新物件,由`syncEvents`比對事件名稱(R3) |
 
 - **對應測試**:`test/unit-wiring-isPropUnchanged.test.mjs`(原始碼掃描型接線守門:4案掃真檔、11案掃描器自測夾具含各種變異與別名等正例),掃描工具`test/tools/scanWatcherWiring.mjs`;指令`npm test`.守門斷言:匯入來源恰為共用模組之預設匯入、三個watcher之處理函數首句為`if (<匯入名>(nv, ov)) { return }`且其後仍有動作、識別字無多餘引用、`src/`下無同名本地檔且僅`WEchartsVue.vue`引用、匯入目標於已安裝版本可解析.`isPropUnchanged`本身之行為測試在w-component-vue,本套件不重測.
 - **新增watcher時**:新增依內容比對新物件之watcher者,於上表登錄站點,並把其鍵加入`test/tools/scanWatcherWiring.mjs`之`GUARDED_WATCHERS`.
-- **已知限制**:①守門以AST掃描,不執行watcher,故不證明執行期行為,執行期行為依賴w-component-vue之測試;②掃描器用eslint 8之`Linter.defineRule`取AST,eslint升至9須改寫(檔頭已註記);③`isPropUnchanged`對「頂層為陣列」之prop於同一參照時回true(`isobj`不含陣列),本套件三個prop型別為字串或物件,不受影響,2026-12-13裁定維持與原複本相同.
+- **已知限制**:①守門以AST掃描,不執行watcher,故不證明執行期行為,執行期行為由`test/unit-WEchartsVue.test.mjs`(父層重繪給同內容之新物件時不重建)驗證;②掃描器用eslint 8之`Linter.defineRule`取AST,eslint升至9須改寫(檔頭已註記);③`isPropUnchanged`對「頂層為陣列」之prop於同一參照時回true(`isobj`不含陣列),本套件三個prop型別為字串或物件,不受影響,2026-12-13裁定維持與原複本相同.
+
+## R2 `options`之更新方式,與`manualUpdate`不走訪其內容
+
+- **規則**:①`options`參照改變者以`updateChart(true)`整體置換,原物件內變更者以`updateChart(false)`合併更新,`updateOptions`有給`notMerge`者以其為準;②深度監聽只掛在計算屬性`optionsAuto`(`manualUpdate`為true時為null),不得於`options`直接加`deep`,否則`manualUpdate`仍逐一走訪資料(10萬點`[x, y]`資料每次更新約20毫秒,不走訪者約0.1毫秒);③切換`manualUpdate`之當下不重繪.
+- **刻意之界限**:原物件內刪減`series`者,舊系列仍會顯示,為ECharts合併更新之既定行為,不改預設之合併方式,由README〈更新 options〉說明`replaceMerge`、`notMerge`與改給新物件三種作法.`manualUpdate`由true改為false時,同時在原物件內所做之修改不重繪,因不走訪即無從得知.
+- **盤點指令**:`git grep -n "setOption(" -- src/components/WEchartsVue.vue`,預期2筆(`init`、`updateChart`各1).
+- **對應測試**:`unit-WEchartsVue`之〈options〉〈manualUpdate〉(以讀取計數確認不走訪);`e2e-WEchartsVue`前兩案(以畫布像素判定).
+
+## R3 事件轉發:圖表上每個事件名稱只綁一個轉發函數,以`$emit`分派
+
+- **規則**:`syncEvents`比對`$listeners`之事件名稱(剝除`~`、`!`、`&`)與已綁者,只增減差異;轉發函數為`(...args) => vo.$emit(name, ...args)`,不直接把`$listeners`之函數交給ECharts,否則掛載後之增減與`.once`皆不生效.於`init`與`$listeners`變更時呼叫.
+- **盤點指令**:`git grep -nE "\.(on|off)\(" -- src/components`,預期0筆(綁定與解除只在`syncEvents`以`[method]`呼叫).
+- **對應測試**:`unit-WEchartsVue`之〈事件〉;`e2e-WEchartsVue`之滑鼠點擊案.
+- **同類元件之現況**:w-plot-vue以`v-on="$listeners"`交給內層之Vue元件,語意相同;w-highcharts-vue不轉發事件.
+
+## R4 圖表實例一律經`getChart()`取得
+
+- **規則**:除`init`與`clear`寫入`vo.chart`,及`getChart`本身外,一律以`getChart()`取得實例;已dispose者視為無圖表而回傳null,不得對已釋放之實例操作.
+- **盤點指令**:`git grep -nE "(vo|this)\.chart\b" -- src/components`,預期3筆(`init`、`clear`、`getChart`各1).
+- **對應測試**:`unit-WEchartsVue`之〈釋放〉;`e2e-WEchartsVue`之外部dispose案與卸載案.
+
+## R5 `autoresize`之比較與上限
+
+- **規則**:①與使用中之`resizeOpt`比較啟用狀態與`throttle`,皆相同者不更換設定(更換會重建偵測器);不與舊值比較,因原物件內變更時新舊值為同一參照;②`throttle`超過計時器上限2147483647視為未給,用預設100(跨套件規格〈輸入參數之檢測機制〉K3),以`iseint(v, { use: 'timer' })`判定.
+- **計時值之站點**:本套件之計時值只有`parseAutoresize`之`throttle`一處(盤點指令:`git grep -nE "throttle:|setTimeout|setInterval|debounce" -- src/js src/components`,預期4筆:`parseAutoresize.mjs`之JSDoc範例3筆,`genResizeOpt`取用其結果1筆).
+- **刻意之界限**:`getContainerSize`之參數為HTML元素,傳入無`clientWidth`之物件會得`NaN`,不檢查:它是交給`v-domresize`之內部函數,只收到元件自己之容器元素;同類元件w-highcharts-vue之同名函數寫法相同.
+- **對應測試**:`unit-autoresize`;`unit-WEchartsVue`之〈autoresize〉;`e2e-WEchartsVue`之視窗縮放案.
+
+## R6 物件型prop之預設值與傳入物件
+
+- **規則**:物件型prop之預設值寫`() => ({})`,不寫`() => {}`(後者回傳undefined);交給ECharts而會被寫入者(`showLoading`之設定)給複本,不改到使用端之物件,否則watcher會誤判內容已變更.
+- **盤點指令**:`git grep -nE "default: \(\) => \{\}" -- src`,預期0筆.
+- **傳給ECharts之物件**:`setOption`(ECharts自行複製)、`init`之`theme`(ECharts自行複製)與`opts`(只讀)不需複本;`showLoading`須給複本.
+- **對應測試**:`unit-WEchartsVue`之〈預設值〉〈group與讀取中動畫〉.
+
+## R7 測試之分層與e2e映射
+
+- **分層**:`unit-WEchartsVue`以`test/tools/loadVue.mjs`於node掛載真Vue與真echarts(伺服端繪製),不含echarts-gl、真實繪製、尺寸偵測、滑鼠事件;此四者中後三者由`e2e-WEchartsVue`以無頭瀏覽器驗.
+- **比對圖表、元素、元件是否為同一物件**:用測試檔內之`same`(`assert.ok(a === b)`),不用`assert.equal`:不相等時Node會展開整個互相參照之物件,記憶體可達數GB.
+- **改動範圍 → e2e檔**:`src/components/WEchartsVue.vue`、`src/js/*.mjs`、`test/tools/e2e-setup.mjs`任一改動,皆跑`e2e-WEchartsVue`(全套件只有此檔,約10秒).
+
+| e2e契約 | 本套件之落地 |
+|---|---|
+| 啟動瀏覽器 | `e2e-setup.mjs`之`createE2e`,經`w-playwright`之`launchChromium`;每案全新瀏覽器 |
+| 服務與埠 | 不適用:頁面以`setContent`載入本機檔,不起伺服器;一切網路請求攔下並斷言為0 |
+| 被測之碼 | 由現行`src`編譯至`test/_tmp/`,測完刪除;`E2E_SRC_DIR`可改指他版`src`以確認測試會失敗 |
+| 操作 | 真滑鼠點擊父層頁面之按鈕與圖表;改變視窗大小 |
+| 標準圖 | 不設:元件本身無版面,以畫布像素之顏色、畫面文字與實例狀態斷言 |

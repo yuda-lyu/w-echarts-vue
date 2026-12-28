@@ -29,7 +29,7 @@
 <nav >
     
     
-    <h2><a href="index.html">Home</a></h2><h3>Modules</h3><ul><li><a href="module-WEchartsVue.html">WEchartsVue</a><ul class='methods'><li data-type='method'><a href="module-WEchartsVue.html#clear">clear</a></li><li data-type='method'><a href="module-WEchartsVue.html#genResizeOpt">genResizeOpt</a></li><li data-type='method'><a href="module-WEchartsVue.html#getChart">getChart</a></li><li data-type='method'><a href="module-WEchartsVue.html#getChartSize">getChartSize</a></li><li data-type='method'><a href="module-WEchartsVue.html#init">init</a></li><li data-type='method'><a href="module-WEchartsVue.html#onDomResize">onDomResize</a></li><li data-type='method'><a href="module-WEchartsVue.html#reinit">reinit</a></li><li data-type='method'><a href="module-WEchartsVue.html#updateLoading">updateLoading</a></li></ul></li></ul><h3>Global</h3><ul><li><a href="global.html#getContainerSize">getContainerSize</a></li><li><a href="global.html#iniEcharts">iniEcharts</a></li><li><a href="global.html#parseAutoresize">parseAutoresize</a></li></ul>
+    <h2><a href="index.html">Home</a></h2><h3>Modules</h3><ul><li><a href="module-WEchartsVue.html">WEchartsVue</a><ul class='methods'><li data-type='method'><a href="module-WEchartsVue.html#clear">clear</a></li><li data-type='method'><a href="module-WEchartsVue.html#genResizeOpt">genResizeOpt</a></li><li data-type='method'><a href="module-WEchartsVue.html#getChart">getChart</a></li><li data-type='method'><a href="module-WEchartsVue.html#getChartSize">getChartSize</a></li><li data-type='method'><a href="module-WEchartsVue.html#init">init</a></li><li data-type='method'><a href="module-WEchartsVue.html#onDomResize">onDomResize</a></li><li data-type='method'><a href="module-WEchartsVue.html#reinit">reinit</a></li><li data-type='method'><a href="module-WEchartsVue.html#syncEvents">syncEvents</a></li><li data-type='method'><a href="module-WEchartsVue.html#updateChart">updateChart</a></li><li data-type='method'><a href="module-WEchartsVue.html#updateLoading">updateLoading</a></li></ul></li></ul><h3>Global</h3><ul><li><a href="global.html#getContainerSize">getContainerSize</a></li><li><a href="global.html#iniEcharts">iniEcharts</a></li><li><a href="global.html#parseAutoresize">parseAutoresize</a></li></ul>
     
 </nav>
 
@@ -78,13 +78,13 @@
         <td>Object</td>
         <td><code>{}</code></td>
         <td>No</td>
-        <td>輸入echarts設定物件，即echarts之option，預設{}。變更時自動重繪：給予新物件(參照改變)採整體置換(notMerge)，原物件內變更(mutation)採合併更新，與vue-echarts語意一致</td>
+        <td>輸入echarts設定物件，即echarts之option，預設{}。變更時自動重繪：給予新物件(參照改變)採整體置換(notMerge)，原物件內變更(mutation)採合併更新，與vue-echarts語意一致；合併更新時echarts不移除既有之series等元件，故於原物件內刪減series者舊系列仍會顯示，須改給新物件，或以updateOptions給{replaceMerge:['series']}</td>
     </tr><tr>
         <td><code>theme</code></td>
         <td>String|Object</td>
         <td><code>''</code></td>
         <td>No</td>
-        <td>輸入echarts主題字串或主題設定物件，字串為已使用echarts.registerTheme註冊之主題名稱，變更時會自動銷毀重建圖表，內容相同之新物件(例如模板物件字面值於每次重繪產生者)不視為變更，預設''</td>
+        <td>輸入echarts主題字串或主題設定物件，字串為已使用echarts.registerTheme註冊之主題名稱，變更時會自動銷毀重建圖表，主題設定物件內之變更(mutation)亦同，內容相同之新物件(例如模板物件字面值於每次重繪產生者)不視為變更，預設''</td>
     </tr><tr>
         <td><code>initOptions</code></td>
         <td>Object</td>
@@ -108,7 +108,7 @@
         <td>Boolean</td>
         <td><code>false</code></td>
         <td>No</td>
-        <td>輸入是否關閉options之深度監聽布林值，若為true則變更options不會自動重繪，須自行取得實例呼叫setOption更新，適用於資料量龐大時，預設false</td>
+        <td>輸入是否關閉options之深度監聽布林值，若為true則不走訪options內容且變更options不會自動重繪，須自行取得實例呼叫setOption更新，適用於資料量龐大時，由true改為false之當下不重繪(同時於原物件內所做之變更亦不計)，其後變更options才自動重繪，預設false</td>
     </tr><tr>
         <td><code>loading</code></td>
         <td>Boolean</td>
@@ -126,7 +126,7 @@
         <td>Boolean|Object</td>
         <td><code>true</code></td>
         <td>No</td>
-        <td>輸入是否於容器尺寸改變時自動重繪布林值，亦可給物件設定{throttle,onResize}，throttle為節流毫秒數(取整，0為不節流)預設100，onResize為圖表依新尺寸重繪後之通知函數(呼叫時已完成繪製，可直接讀取新版面)，容器尺寸與圖表一致或容器隱藏(寬或高為0)時不重繪亦不通知，僅啟用狀態或throttle改變時才重新綁定監聽，預設true</td>
+        <td>輸入是否於容器尺寸改變時自動重繪布林值，亦可給物件設定{throttle,onResize}，throttle為節流毫秒數(取整，0為不節流，超過計時器上限2147483647視為未給)預設100，onResize為圖表依新尺寸重繪後之通知函數(呼叫時已完成繪製，可直接讀取新版面)，容器尺寸與圖表一致或容器隱藏(寬或高為0)時不重繪亦不通知，僅啟用狀態或throttle改變時(含原物件內變更)才重新綁定監聽，預設true</td>
     </tr></tbody>
 </table>
 
@@ -149,7 +149,7 @@
     <tbody><tr>
         <td><code>*</code></td>
         <td>Object</td>
-        <td>對外轉發echarts之全部事件，例如click、mouseover、legendselectchanged、datazoom、finished等，回傳事件參數物件；zrender事件以zr:前綴綁定，例如@zr:click</td>
+        <td>對外轉發echarts之全部事件，例如click、mouseover、legendselectchanged、datazoom、finished等，回傳事件參數物件；zrender事件以zr:前綴綁定，例如@zr:click；掛載後增減之監聽隨之生效，修飾字.once只觸發一次(圖表重建後亦不再觸發)，.capture與.passive對組件事件無作用</td>
     </tr></tbody>
 </table>
 
@@ -187,13 +187,13 @@
         <td>Object</td>
         <td><code>{}</code></td>
         <td>No</td>
-        <td>輸入echarts設定物件，即echarts之option，預設{}。變更時自動重繪：給予新物件(參照改變)採整體置換(notMerge)，原物件內變更(mutation)採合併更新，與vue-echarts語意一致</td>
+        <td>輸入echarts設定物件，即echarts之option，預設{}。變更時自動重繪：給予新物件(參照改變)採整體置換(notMerge)，原物件內變更(mutation)採合併更新，與vue-echarts語意一致；合併更新時echarts不移除既有之series等元件，故於原物件內刪減series者舊系列仍會顯示，須改給新物件，或以updateOptions給{replaceMerge:['series']}</td>
     </tr><tr>
         <td><code>theme</code></td>
         <td>String|Object</td>
         <td><code>''</code></td>
         <td>No</td>
-        <td>輸入echarts主題字串或主題設定物件，字串為已使用echarts.registerTheme註冊之主題名稱，變更時會自動銷毀重建圖表，內容相同之新物件(例如模板物件字面值於每次重繪產生者)不視為變更，預設''</td>
+        <td>輸入echarts主題字串或主題設定物件，字串為已使用echarts.registerTheme註冊之主題名稱，變更時會自動銷毀重建圖表，主題設定物件內之變更(mutation)亦同，內容相同之新物件(例如模板物件字面值於每次重繪產生者)不視為變更，預設''</td>
     </tr><tr>
         <td><code>initOptions</code></td>
         <td>Object</td>
@@ -217,7 +217,7 @@
         <td>Boolean</td>
         <td><code>false</code></td>
         <td>No</td>
-        <td>輸入是否關閉options之深度監聽布林值，若為true則變更options不會自動重繪，須自行取得實例呼叫setOption更新，適用於資料量龐大時，預設false</td>
+        <td>輸入是否關閉options之深度監聽布林值，若為true則不走訪options內容且變更options不會自動重繪，須自行取得實例呼叫setOption更新，適用於資料量龐大時，由true改為false之當下不重繪(同時於原物件內所做之變更亦不計)，其後變更options才自動重繪，預設false</td>
     </tr><tr>
         <td><code>loading</code></td>
         <td>Boolean</td>
@@ -235,7 +235,7 @@
         <td>Boolean|Object</td>
         <td><code>true</code></td>
         <td>No</td>
-        <td>輸入是否於容器尺寸改變時自動重繪布林值，亦可給物件設定{throttle,onResize}，throttle為節流毫秒數(取整，0為不節流)預設100，onResize為圖表依新尺寸重繪後之通知函數(呼叫時已完成繪製，可直接讀取新版面)，容器尺寸與圖表一致或容器隱藏(寬或高為0)時不重繪亦不通知，僅啟用狀態或throttle改變時才重新綁定監聽，預設true</td>
+        <td>輸入是否於容器尺寸改變時自動重繪布林值，亦可給物件設定{throttle,onResize}，throttle為節流毫秒數(取整，0為不節流，超過計時器上限2147483647視為未給)預設100，onResize為圖表依新尺寸重繪後之通知函數(呼叫時已完成繪製，可直接讀取新版面)，容器尺寸與圖表一致或容器隱藏(寬或高為0)時不重繪亦不通知，僅啟用狀態或throttle改變時(含原物件內變更)才重新綁定監聽，預設true</td>
     </tr></tbody>
 </table>
 
@@ -258,7 +258,7 @@
     <tbody><tr>
         <td><code>*</code></td>
         <td>Object</td>
-        <td>對外轉發echarts之全部事件，例如click、mouseover、legendselectchanged、datazoom、finished等，回傳事件參數物件；zrender事件以zr:前綴綁定，例如@zr:click</td>
+        <td>對外轉發echarts之全部事件，例如click、mouseover、legendselectchanged、datazoom、finished等，回傳事件參數物件；zrender事件以zr:前綴綁定，例如@zr:click；掛載後增減之監聽隨之生效，修飾字.once只觸發一次(圖表重建後亦不再觸發)，.capture與.passive對組件事件無作用</td>
     </tr></tbody>
 </table>
 
@@ -372,7 +372,7 @@
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="components_WEchartsVue.vue.html">components/WEchartsVue.vue</a>, <a href="components_WEchartsVue.vue.html#line349">line 349</a>
+        <a href="components_WEchartsVue.vue.html">components/WEchartsVue.vue</a>, <a href="components_WEchartsVue.vue.html#line431">line 431</a>
     </li></ul></dd>
     
 
@@ -461,7 +461,7 @@ getSize以與echarts相同之方式量測容器(clientWidth扣除padding), 故�
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="components_WEchartsVue.vue.html">components/WEchartsVue.vue</a>, <a href="components_WEchartsVue.vue.html#line280">line 280</a>
+        <a href="components_WEchartsVue.vue.html">components/WEchartsVue.vue</a>, <a href="components_WEchartsVue.vue.html#line362">line 362</a>
     </li></ul></dd>
     
 
@@ -541,13 +541,14 @@ getSize以與echarts相同之方式量測容器(clientWidth扣除padding), 故�
     
     <dt class="tag-description">Description:</dt>
     <dd class="tag-description"><ul class="dummy"><li><p>取得內部echarts實例, 供外部呼叫echarts原生方法(setOption, resize, getDataURL, dispatchAction等)之用
-因echarts實例於組件掛載後才建立, 故初始化前呼叫會回傳null</p></li></ul></dd>
+因echarts實例於組件掛載後才建立, 故初始化前呼叫會回傳null
+實例由組件於卸載時dispose, 不須自行呼叫; 若自行dispose則視為無圖表而回傳null, 組件不再更新圖表, 至theme或initOptions變更時才重建</p></li></ul></dd>
     
 
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="components_WEchartsVue.vue.html">components/WEchartsVue.vue</a>, <a href="components_WEchartsVue.vue.html#line366">line 366</a>
+        <a href="components_WEchartsVue.vue.html">components/WEchartsVue.vue</a>, <a href="components_WEchartsVue.vue.html#line450">line 450</a>
     </li></ul></dd>
     
 
@@ -612,7 +613,7 @@ getSize以與echarts相同之方式量測容器(clientWidth扣除padding), 故�
 
         
 <div class="param-desc">
-    <p>回傳echarts實例物件, 若尚未初始化則回傳null</p>
+    <p>回傳echarts實例物件, 若尚未初始化或已dispose則回傳null</p>
 </div>
 
 
@@ -658,7 +659,7 @@ getSize以與echarts相同之方式量測容器(clientWidth扣除padding), 故�
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="components_WEchartsVue.vue.html">components/WEchartsVue.vue</a>, <a href="components_WEchartsVue.vue.html#line299">line 299</a>
+        <a href="components_WEchartsVue.vue.html">components/WEchartsVue.vue</a>, <a href="components_WEchartsVue.vue.html#line381">line 381</a>
     </li></ul></dd>
     
 
@@ -743,7 +744,7 @@ getSize以與echarts相同之方式量測容器(clientWidth扣除padding), 故�
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="components_WEchartsVue.vue.html">components/WEchartsVue.vue</a>, <a href="components_WEchartsVue.vue.html#line190">line 190</a>
+        <a href="components_WEchartsVue.vue.html">components/WEchartsVue.vue</a>, <a href="components_WEchartsVue.vue.html#line221">line 221</a>
     </li></ul></dd>
     
 
@@ -828,7 +829,7 @@ getSize以與echarts相同之方式量測容器(clientWidth扣除padding), 故�
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="components_WEchartsVue.vue.html">components/WEchartsVue.vue</a>, <a href="components_WEchartsVue.vue.html#line322">line 322</a>
+        <a href="components_WEchartsVue.vue.html">components/WEchartsVue.vue</a>, <a href="components_WEchartsVue.vue.html#line404">line 404</a>
     </li></ul></dd>
     
 
@@ -913,7 +914,178 @@ getSize以與echarts相同之方式量測容器(clientWidth扣除padding), 故�
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="components_WEchartsVue.vue.html">components/WEchartsVue.vue</a>, <a href="components_WEchartsVue.vue.html#line240">line 240</a>
+        <a href="components_WEchartsVue.vue.html">components/WEchartsVue.vue</a>, <a href="components_WEchartsVue.vue.html#line321">line 321</a>
+    </li></ul></dd>
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+</dl>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+        
+            
+
+    
+
+    <h4 class="name" id="syncEvents"><span class="type-signature"></span>syncEvents<span class="signature">()</span><span class="type-signature"></span></h4>
+
+    
+
+
+
+
+<dl class="details">
+    
+    <dt class="tag-description">Description:</dt>
+    <dd class="tag-description"><ul class="dummy"><li><p>使圖表綁定之事件與$listeners一致(內部使用)</p>
+<p>圖表上每個事件名稱只綁一個轉發函數, 觸發時以$emit交由Vue分派至各監聽函數, 故更換監聽函數與修飾字.once之語意皆同Vue之組件事件</p></li></ul></dd>
+    
+
+    
+    <dt class="tag-source">Source:</dt>
+    <dd class="tag-source"><ul class="dummy"><li>
+        <a href="components_WEchartsVue.vue.html">components/WEchartsVue.vue</a>, <a href="components_WEchartsVue.vue.html#line258">line 258</a>
+    </li></ul></dd>
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+</dl>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+        
+            
+
+    
+
+    <h4 class="name" id="updateChart"><span class="type-signature"></span>updateChart<span class="signature">()</span><span class="type-signature"></span></h4>
+
+    
+
+
+
+
+<dl class="details">
+    
+    <dt class="tag-description">Description:</dt>
+    <dd class="tag-description"><ul class="dummy"><li><p>以目前options更新圖表, notMerge為是否整體置換布林值, updateOptions有給notMerge者以其為準(內部使用)</p></li></ul></dd>
+    
+
+    
+    <dt class="tag-source">Source:</dt>
+    <dd class="tag-source"><ul class="dummy"><li>
+        <a href="components_WEchartsVue.vue.html">components/WEchartsVue.vue</a>, <a href="components_WEchartsVue.vue.html#line304">line 304</a>
     </li></ul></dd>
     
 
@@ -998,7 +1170,7 @@ getSize以與echarts相同之方式量測容器(clientWidth扣除padding), 故�
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="components_WEchartsVue.vue.html">components/WEchartsVue.vue</a>, <a href="components_WEchartsVue.vue.html#line254">line 254</a>
+        <a href="components_WEchartsVue.vue.html">components/WEchartsVue.vue</a>, <a href="components_WEchartsVue.vue.html#line335">line 335</a>
     </li></ul></dd>
     
 
@@ -1082,7 +1254,7 @@ getSize以與echarts相同之方式量測容器(clientWidth扣除padding), 故�
 <br class="clear">
 
 <footer>
-    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Mon Dec 28 2026 13:30:17 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
+    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Mon Dec 28 2026 19:15:38 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
 </footer>
 
 <script>prettyPrint();</script>
