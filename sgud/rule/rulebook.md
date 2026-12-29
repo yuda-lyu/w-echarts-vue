@@ -9,9 +9,10 @@
 
 | 站點(`watch`鍵) | 判定為未變更時略過之動作 | 判準 |
 |---|---|---|
-| `theme`(deep) | 重建圖表(`reinit`) | 已套 |
-| `initOptions`(deep) | 重建圖表(`reinit`) | 已套 |
+| `theme`(deep) | 要求重建圖表(`nRebuild++`,R8) | 已套 |
+| `initOptions`(deep) | 要求重建圖表(`nRebuild++`,R8) | 已套 |
 | `loadingOptions`(deep) | 重新顯示讀取中動畫(`updateLoading`) | 已套 |
+| `nRebuild` | — | 刻意不套:元件自己之計數,改變即須重建(R8) |
 | `options`、`optionsAuto`(deep) | — | 刻意不套:新物件以整體置換處理,同一參照之內部異動以合併更新處理(R2) |
 | `group`、`loading` | — | 刻意不套:字串與布林prop,無新物件問題 |
 | `autoresize`(deep) | — | 刻意不套:與使用中之設定比較啟用狀態與節流,物件內之`onResize`函數不列入比較(R5) |
@@ -23,14 +24,14 @@
 
 ## R2 `options`之更新方式,與`manualUpdate`不走訪其內容
 
-- **規則**:①`options`參照改變者以`updateChart(true)`整體置換,原物件內變更者以`updateChart(false)`合併更新,`updateOptions`有給`notMerge`者以其為準;②深度監聽只掛在計算屬性`optionsAuto`(`manualUpdate`為true時為null),不得於`options`直接加`deep`,否則`manualUpdate`仍逐一走訪資料(10萬點`[x, y]`資料每次更新約20毫秒,不走訪者約0.1毫秒);③切換`manualUpdate`之當下不重繪.
-- **刻意之界限**:原物件內刪減`series`者,舊系列仍會顯示,為ECharts合併更新之既定行為,不改預設之合併方式,由README〈更新 options〉說明`replaceMerge`、`notMerge`與改給新物件三種作法.`manualUpdate`由true改為false時,同時在原物件內所做之修改不重繪,因不走訪即無從得知.
-- **盤點指令**:`git grep -n "setOption(" -- src/components/WEchartsVue.vue`,預期2筆(`init`、`updateChart`各1).
+- **規則**:①`options`參照改變者以`updateChart(true)`整體置換,原物件內變更者以`updateChart(false)`合併更新,`updateOptions`有給`notMerge`者以其為準,值為`undefined`或`null`者視為未給(跨套件規格〈輸入參數之檢測機制〉V5),其餘鍵原樣傳入;②深度監聽只掛在計算屬性`optionsAuto`(`manualUpdate`為true時為null),不得於`options`直接加`deep`,否則`manualUpdate`仍逐一走訪資料(10萬點`[x, y]`資料每次更新約20毫秒,不走訪者約0.1毫秒);③切換`manualUpdate`之當下不重繪.
+- **刻意之界限**:原物件內刪減`series`者,舊系列仍會顯示,為ECharts合併更新之既定行為,不改預設之合併方式,由README〈更新 options〉說明`replaceMerge`、`notMerge`與改給新物件三種作法.`manualUpdate`由true改為false時,同時在原物件內所做之修改不重繪,因不走訪即無從得知.同一批內把`manualUpdate`由false改為true又改回false者,會以相同內容多重繪一次,不另加判斷:資料與畫面皆相同(2026-12-29裁定).`options`與`theme`(或`initOptions`)同一批內變更者,先更新舊圖表才重建,理由相同.
+- **盤點指令**:`git grep -n "setOption(" -- src/components/WEchartsVue.vue`,預期1筆(`applyOptions`;`init`與`updateChart`皆經它,R8).
 - **對應測試**:`unit-WEchartsVue`之〈options〉〈manualUpdate〉(以讀取計數確認不走訪);`e2e-WEchartsVue`前兩案(以畫布像素判定).
 
 ## R3 事件轉發:圖表上每個事件名稱只綁一個轉發函數,以`$emit`分派
 
-- **規則**:`syncEvents`比對`$listeners`之事件名稱(剝除`~`、`!`、`&`)與已綁者,只增減差異;轉發函數為`(...args) => vo.$emit(name, ...args)`,不直接把`$listeners`之函數交給ECharts,否則掛載後之增減與`.once`皆不生效.於`init`與`$listeners`變更時呼叫.
+- **規則**:`syncEvents`比對`$listeners`之事件名稱(剝除`~`、`!`、`&`)與已綁者,只增減差異;轉發函數為`(...args) => vo.$emit(name, ...args)`,不直接把`$listeners`之函數交給ECharts,否則掛載後之增減與`.once`皆不生效.於`init`與`$listeners`變更時呼叫.`init`於建立圖表後、`setOption`之前以新的登記表綁定,使`setOption`拋錯時事件亦已綁定,且不沿用舊圖表之登記;首次繪製所觸發之`updated`、`rendered`、`finished`因此亦轉發,時點早於父層之`mounted`.
 - **盤點指令**:`git grep -nE "\.(on|off)\(" -- src/components`,預期0筆(綁定與解除只在`syncEvents`以`[method]`呼叫).
 - **對應測試**:`unit-WEchartsVue`之〈事件〉;`e2e-WEchartsVue`之滑鼠點擊案.
 - **同類元件之現況**:w-plot-vue以`v-on="$listeners"`交給內層之Vue元件,語意相同;w-highcharts-vue不轉發事件.
@@ -44,9 +45,10 @@
 ## R5 `autoresize`之比較與上限
 
 - **規則**:①與使用中之`resizeOpt`比較啟用狀態與`throttle`,皆相同者不更換設定(更換會重建偵測器);不與舊值比較,因原物件內變更時新舊值為同一參照;②`throttle`超過計時器上限2147483647視為未給,用預設100(跨套件規格〈輸入參數之檢測機制〉K3),以`iseint(v, { use: 'timer' })`判定.
-- **計時值之站點**:本套件之計時值只有`parseAutoresize`之`throttle`一處(盤點指令:`git grep -nE "throttle:|setTimeout|setInterval|debounce" -- src/js src/components`,預期4筆:`parseAutoresize.mjs`之JSDoc範例3筆,`genResizeOpt`取用其結果1筆).
+- **計時值之站點**:本套件之計時值只有`parseAutoresize`之`throttle`一處(盤點指令:`git grep -nE "throttle:|setTimeout|setInterval|debounce" -- src/js src/components`,預期5筆:`parseAutoresize.mjs`之JSDoc範例4筆,`genResizeOpt`取用其結果1筆).
+- **固定之維度**:`initOptions`給`width`或`height`(非`'auto'`)者,該維度不隨容器變化.`onDomResize`呼叫`chart.resize()`不帶尺寸即可:ECharts保留`init`時所給者,canvas與svg皆然;不得改為帶`'auto'`,那會使固定之維度改隨容器.
 - **刻意之界限**:`getContainerSize`之參數為HTML元素,傳入無`clientWidth`之物件會得`NaN`,不檢查:它是交給`v-domresize`之內部函數,只收到元件自己之容器元素;同類元件w-highcharts-vue之同名函數寫法相同.
-- **對應測試**:`unit-autoresize`;`unit-WEchartsVue`之〈autoresize〉;`e2e-WEchartsVue`之視窗縮放案.
+- **對應測試**:`unit-autoresize`;`unit-WEchartsVue`之〈autoresize〉;`e2e-WEchartsVue`之視窗縮放案(固定時鐘並扣住計時器,故節流與否之判定不受機器快慢影響)與固定維度案.
 
 ## R6 物件型prop之預設值與傳入物件
 
@@ -68,3 +70,11 @@
 | 被測之碼 | 由現行`src`編譯至`test/_tmp/`,測完刪除;`E2E_SRC_DIR`可改指他版`src`以確認測試會失敗 |
 | 操作 | 真滑鼠點擊父層頁面之按鈕與圖表;改變視窗大小 |
 | 標準圖 | 不設:元件本身無版面,以畫布像素之顏色、畫面文字與實例狀態斷言 |
+
+## R8 重建圖表一律以`nRebuild`要求;`setOption`曾拋錯之圖表於下次更新時重建
+
+- **規則**:①要重建圖表者只累加`nRebuild`,由其watcher呼叫`reinit`,不直接呼叫`reinit`;`nRebuild`之watcher須列於會累加它之各watcher之後,Vue依建立順序執行,故同一批內之多項變更只重建一次,仍於該批內完成,重建途中又變更者於同一批內再重建而不遺漏.②`setOption`一律經`applyOptions`:呼叫前記`failed`為true,完成才改為false;`updateChart`遇`failed`為true者改為要求重建.
+- **為何須重建**:ECharts於套用設定時拋錯(缺座標軸、未知之元件類型等)後停在處理中之狀態,同一實例其後之`setOption`皆被略過;於繪製時拋錯者(使用端之格式化函數拋錯)雖可續用,由外部分不出是哪一種,故一律重建.
+- **刻意之界限**:`manualUpdate`為true者由使用端自行更新,元件不自動恢復;使用端直接對`getChart()`所得實例呼叫`setOption`而拋錯者,元件無從得知.
+- **盤點指令**:`git grep -nE "nRebuild|reinit\(" -- src/components/WEchartsVue.vue`,預期9筆(註解3、宣告1、累加3、watcher 1、呼叫`reinit`1);`git grep -n "applyOptions" -- src`,預期3筆(定義1,`init`、`updateChart`各1).
+- **對應測試**:`unit-WEchartsVue`之〈setOption拋錯後之恢復〉〈theme與initOptions〉;`e2e-WEchartsVue`之拋錯恢復案與首次繪製案.

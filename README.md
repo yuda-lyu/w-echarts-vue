@@ -184,16 +184,27 @@ let chart = this.$refs.ec.getChart()
 | `manualUpdate` 為 `true` | 不更新,也不走訪 `options` 之內容;由使用端以 `getChart().setOption(...)` 更新 |
 
 - 合併更新時,ECharts 不移除既有之系列:在原物件內刪掉 `series` 之一項後,該系列仍會顯示.要移除者擇一:改給新物件,或給 `:updateOptions="{ replaceMerge: ['series'] }"`.
-- `updateOptions` 有給 `notMerge` 者,以其為準.
+- `updateOptions` 有給 `notMerge` 者,以其為準;值為 `undefined` 或 `null` 者視為未給.
+- `options` 之內容使 ECharts 拋錯時(例如長條圖未給座標軸),其後變更 `options` 即以新內容重建圖表而恢復.`manualUpdate` 為 `true` 者不自動恢復:請變更 `theme` 或 `initOptions`,或以 `:key` 重新建立元件.
+- `theme` 與 `initOptions` 變更時重建圖表,兩者同時變更只重建一次.
 - 資料量大時(例如數萬點之 `[x, y]` 資料)建議用 `manualUpdate`;由 `true` 改為 `false` 之當下不重繪,其後變更 `options` 才自動重繪.
 
 ### 事件
 
 - ZRender 事件以 `zr:` 前綴綁定,例如 `@zr:click`.
+- 首次繪製所觸發之事件(`updated`、`rendered`,以及無動畫時之 `finished`)亦轉發,時點早於父層之 `mounted`.
+- 於 `rendered`、`finished` 之處理函數內要呼叫 `getChart().setOption(...)` 者,請延至 `$nextTick`:ECharts 可能仍在處理前一次更新而略過該次呼叫.
 - 掛載後增減之監聽(例如以 `v-on="listeners"` 給予,而 `listeners` 改變)隨之生效.
 - `.once` 只觸發一次,圖表因 `theme` 或 `initOptions` 變更而重建後亦不再觸發.`.capture`、`.passive` 為 DOM 事件之修飾字,對元件事件無作用.
 
 ## Breaking changes
+
+版本晚於 1.0.97:
+
+- **`updateOptions` 之 `notMerge` 為 `undefined` 或 `null` 時視為未給**:原本會使新給之 `options` 物件變成合併更新,舊系列仍在.要合併更新者請給 `false`.
+- **首次繪製與重建後之繪製所觸發之事件會轉發**:原本收不到 `updated`,無動畫時亦收不到 `finished`.處理函數用到父層於 `mounted` 才建立之物件者,請先判斷是否已建立;依次數計算者,請計入首次.
+- **`options` 之內容使 ECharts 拋錯後,其後變更 `options` 會重建圖表**:原本多數情形下圖表不再更新,掛載時即拋錯者事件亦不轉發.直接綁在 `getChart()` 所得實例上之監聽,請於重建後重新綁定,並重新取得實例.
+- **同時變更 `theme` 與 `initOptions` 只重建一次**:原本重建兩次.使用端無須修改.
 
 版本晚於 1.0.96:
 

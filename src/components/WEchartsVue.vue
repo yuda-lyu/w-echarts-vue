@@ -24,16 +24,16 @@ let echarts = iniEcharts()
  *
  * 注意: 組件本身不帶預設高度, 須由外部給予寬高(例如style="width:620px; height:300px;"), 否則因高度為0而看不見圖形
  *
- * @vue-prop {Object} [options={}] 輸入echarts設定物件，即echarts之option，預設{}。變更時自動重繪：給予新物件(參照改變)採整體置換(notMerge)，原物件內變更(mutation)採合併更新，與vue-echarts語意一致；合併更新時echarts不移除既有之series等元件，故於原物件內刪減series者舊系列仍會顯示，須改給新物件，或以updateOptions給{replaceMerge:['series']}
- * @vue-prop {String|Object} [theme=''] 輸入echarts主題字串或主題設定物件，字串為已使用echarts.registerTheme註冊之主題名稱，變更時會自動銷毀重建圖表，主題設定物件內之變更(mutation)亦同，內容相同之新物件(例如模板物件字面值於每次重繪產生者)不視為變更，預設''
+ * @vue-prop {Object} [options={}] 輸入echarts設定物件，即echarts之option，預設{}。變更時自動重繪：給予新物件(參照改變)採整體置換(notMerge)，原物件內變更(mutation)採合併更新，與vue-echarts語意一致；合併更新時echarts不移除既有之series等元件，故於原物件內刪減series者舊系列仍會顯示，須改給新物件，或以updateOptions給{replaceMerge:['series']}；內容使echarts拋錯者(例如長條圖未給座標軸)，其後變更options時以新內容重建圖表而恢復
+ * @vue-prop {String|Object} [theme=''] 輸入echarts主題字串或主題設定物件，字串為已使用echarts.registerTheme註冊之主題名稱，變更時會自動銷毀重建圖表，主題設定物件內之變更(mutation)亦同，內容相同之新物件(例如模板物件字面值於每次重繪產生者)不視為變更，與initOptions同時變更時只重建一次，預設''
  * @vue-prop {Object} [initOptions={}] 輸入echarts初始化設定物件，即echarts.init之opts，可設定renderer('canvas'或'svg')、locale、devicePixelRatio等，變更時會自動銷毀重建圖表，內容相同之新物件不視為變更，預設{}
- * @vue-prop {Object} [updateOptions={}] 輸入echarts更新設定物件，即echarts之setOption之opts，可設定notMerge、replaceMerge、lazyUpdate等，預設{}
+ * @vue-prop {Object} [updateOptions={}] 輸入echarts更新設定物件，即echarts之setOption之opts，可設定notMerge、replaceMerge、lazyUpdate等，notMerge為undefined或null者視為未給，預設{}
  * @vue-prop {String} [group=''] 輸入圖表群組名稱字串，供echarts.connect跨圖表連動使用，預設''
  * @vue-prop {Boolean} [manualUpdate=false] 輸入是否關閉options之深度監聽布林值，若為true則不走訪options內容且變更options不會自動重繪，須自行取得實例呼叫setOption更新，適用於資料量龐大時，由true改為false之當下不重繪(同時於原物件內所做之變更亦不計)，其後變更options才自動重繪，預設false
  * @vue-prop {Boolean} [loading=false] 輸入是否顯示讀取中動畫布林值，預設false
  * @vue-prop {Object} [loadingOptions={}] 輸入讀取中動畫設定物件，即echarts之showLoading之opts，可設定text、color、maskColor等，內容相同之新物件不視為變更，預設{}
  * @vue-prop {Boolean|Object} [autoresize=true] 輸入是否於容器尺寸改變時自動重繪布林值，亦可給物件設定{throttle,onResize}，throttle為節流毫秒數(取整，0為不節流，超過計時器上限2147483647視為未給)預設100，onResize為圖表依新尺寸重繪後之通知函數(呼叫時已完成繪製，可直接讀取新版面)，容器尺寸與圖表一致或容器隱藏(寬或高為0)時不重繪亦不通知，僅啟用狀態或throttle改變時(含原物件內變更)才重新綁定監聽，預設true
- * @vue-event {Object} * 對外轉發echarts之全部事件，例如click、mouseover、legendselectchanged、datazoom、finished等，回傳事件參數物件；zrender事件以zr:前綴綁定，例如@zr:click；掛載後增減之監聽隨之生效，修飾字.once只觸發一次(圖表重建後亦不再觸發)，.capture與.passive對組件事件無作用
+ * @vue-event {Object} * 對外轉發echarts之全部事件，例如click、mouseover、legendselectchanged、datazoom、finished等，含首次繪製所觸發者(例如updated、finished)，回傳事件參數物件；zrender事件以zr:前綴綁定，例如@zr:click；掛載後增減之監聽隨之生效，修飾字.once只觸發一次(圖表重建後亦不再觸發)，.capture與.passive對組件事件無作用
  */
 export default {
     directives: {
@@ -80,8 +80,10 @@ export default {
     data: function() {
         //chart為echarts實例, 不可放入data, 否則Vue會對其深層響應化(遞迴defineProperty), 造成效能問題, 故於init時直接掛this成非響應式屬性
         //resizeOpt為v-domresize之設定, 僅於autoresize之啟用狀態或throttle改變時更換
+        //nRebuild為要求重建圖表之累計次數, 改變時由其watcher重建
         return {
             resizeOpt: this.genResizeOpt(this.autoresize),
+            nRebuild: 0,
         }
     },
     mounted: function() {
@@ -144,7 +146,7 @@ export default {
                 if (isPropUnchanged(nv, ov)) {
                     return
                 }
-                this.reinit()
+                this.nRebuild++
             },
         },
 
@@ -155,8 +157,13 @@ export default {
                 if (isPropUnchanged(nv, ov)) {
                     return
                 }
-                this.reinit()
+                this.nRebuild++
             },
+        },
+
+        //須列於會改變nRebuild之各watcher之後: Vue依建立順序執行, 故同一批內之各項變更只重建一次, 且仍於該批內完成
+        nRebuild: function() {
+            this.reinit()
         },
 
         group: function(nv) {
@@ -238,16 +245,28 @@ export default {
                 chart.group = vo.group
             }
 
-            //setOption
-            chart.setOption(vo.options || {}, vo.updateOptions || {})
-
-            //syncEvents, 新圖表尚未綁定任何事件
+            //syncEvents, 新圖表尚未綁定任何事件; 先於setOption, 使其拋錯時事件亦已綁定
             vo.events = new Map()
             vo.syncEvents()
+
+            //setOption
+            vo.applyOptions(chart, vo.updateOptions || {})
 
             //updateLoading
             vo.updateLoading()
 
+        },
+
+        /**
+         * 以目前options呼叫圖表之setOption, 並記錄是否完成(內部使用)
+         *
+         * 拋錯時(例如長條圖未給座標軸)echarts可能停在處理中之狀態而略過其後之setOption, 故先記為未完成, 由updateChart於下次更新時重建圖表
+         */
+        applyOptions: function(chart, opt) {
+            let vo = this
+            vo.failed = true //同chart, 掛this成非響應式屬性
+            chart.setOption(vo.options || {}, opt)
+            vo.failed = false
         },
 
         /**
@@ -299,7 +318,7 @@ export default {
         },
 
         /**
-         * 以目前options更新圖表, notMerge為是否整體置換布林值, updateOptions有給notMerge者以其為準(內部使用)
+         * 以目前options更新圖表, notMerge為是否整體置換布林值, updateOptions有給notMerge(非undefined、null)者以其為準(內部使用)
          */
         updateChart: function(notMerge) {
             let vo = this
@@ -310,13 +329,23 @@ export default {
                 return
             }
 
+            //failed, 前次setOption拋錯者以目前options重建
+            if (vo.failed) {
+                vo.nRebuild++
+                return
+            }
+
             //setOption, 新物件採整體置換而原物件內變更採合併更新, 與vue-echarts語意一致
-            chart.setOption(vo.options || {}, { notMerge, ...vo.updateOptions })
+            let opt = { ...vo.updateOptions }
+            if (opt.notMerge == null) {
+                opt.notMerge = notMerge
+            }
+            vo.applyOptions(chart, opt)
 
         },
 
         /**
-         * 銷毀並重建圖表, 供theme或initOptions變更時使用(內部使用)
+         * 銷毀並重建圖表, 由nRebuild改變時呼叫(內部使用)
          */
         reinit: function() {
             let vo = this

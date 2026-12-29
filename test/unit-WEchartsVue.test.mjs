@@ -87,7 +87,7 @@ describe('WEchartsVue', function() {
             let a = mount({}, () => ({})).ec
             let b = mount({}, () => ({})).ec
             for (let k of ['options', 'initOptions', 'updateOptions', 'loadingOptions']) {
-                assert.deepEqual({ ...a[k] }, {}, k)
+                assert.deepEqual(a[k], {}, k)
                 assert.ok(a[k] !== b[k], k)
             }
             assert.equal(a.theme, '')
@@ -110,7 +110,7 @@ describe('WEchartsVue', function() {
         itc('loadingOptions未給時顯示讀取中後仍為{}', function() {
             //spec: loadingOptions「預設{}」
             let { ec } = mount({}, () => ({ loading: true }))
-            assert.deepEqual({ ...ec.loadingOptions }, {})
+            assert.deepEqual(ec.loadingOptions, {}) //直接比對, 展開後才比者於undefined時亦為{}
         })
 
     })
@@ -185,6 +185,7 @@ describe('WEchartsVue', function() {
                 return r
             }
             assert.deepEqual(await types(undefined), [['bar', 'line'], ['bar']])
+            assert.deepEqual(await types(null), [['bar', 'line'], ['bar']])
             assert.deepEqual(await types({ replaceMerge: ['series'] }), [['bar'], ['bar']])
             assert.deepEqual(await types({ notMerge: true }), [['bar'], ['bar']])
         })
@@ -196,12 +197,140 @@ describe('WEchartsVue', function() {
             assert.deepEqual(argsOf('setOption').map((v) => v[1]), [{ notMerge: false, silent: true }])
         })
 
+        itc('updateOptions之notMerge為undefined或null時視為未給, 其餘鍵原樣傳入', async function() {
+            //spec: updateOptions「notMerge為undefined或null者視為未給」; options「給予新物件(參照改變)採整體置換(notMerge)」
+            for (let v of [undefined, null]) {
+                let uo = { notMerge: v, silent: true, replaceMerge: undefined }
+                let { vm, ec } = mount({ o: genOptions(['bar', 'line']) }, (d) => ({ options: d.o, updateOptions: uo }))
+                vm.o = genOptions(['bar'])
+                await vm.$nextTick()
+                assert.deepEqual(ec.getChart().getOption().series.map((s) => s.type), ['bar'])
+                vm.o.series[0].data.push(50)
+                await vm.$nextTick()
+                assert.deepEqual(argsOf('setOption').map((v) => v[1]), [true, false].map((notMerge) => ({ notMerge, silent: true, replaceMerge: undefined })))
+                assert.deepEqual(uo, { notMerge: v, silent: true, replaceMerge: undefined }) //不寫入傳入之物件
+            }
+        })
+
         itc('改為null時清空圖表', async function() {
             let { vm, ec } = mount({ o: genOptions() }, (d) => ({ options: d.o }))
             vm.o = null
             await vm.$nextTick()
             assert.deepEqual(argsOf('setOption').map((v) => [Object.keys(v[0]), v[1]]), [[[], { notMerge: true }]])
             assert.deepEqual(ec.getChart().getOption().series, [])
+        })
+
+    })
+
+    describe('setOption拋錯後之恢復', function() {
+        //spec: options「內容使echarts拋錯者, 改給正確內容後重建圖表而恢復」
+
+        //genBad, 缺座標軸, echarts於setOption時同步拋錯, 且其後於同一實例之setOption皆被略過
+        let genBad = () => ({ series: [{ type: 'bar', name: 's0', data: [5, 20, 36] }] })
+        let MSG = 'xAxis "0" not found'
+
+        //takeErrors, 取出並清空已發生之錯誤, 使itc之檢查只及於其後
+        let takeErrors = () => errors.splice(0)
+
+        let typesOf = (ec) => ec.getChart().getOption().series.map((s) => s.type)
+
+        itc('對照: echarts於setOption拋錯後, 同一實例之其後setOption不生效', function() {
+            mount({}, () => ({ options: genBad() }))
+            assert.deepEqual(takeErrors(), [MSG])
+            last().chart.setOption(genOptions())
+            assert.deepEqual(last().chart.getOption().series, [])
+            assert.equal(warns.splice(0).length, 1) //echarts自身之訊息
+        })
+
+        itc('掛載時拋錯, 其後增減監聽不產生錯誤, 改給正確options後畫出且事件照常轉發', async function() {
+            let log = []
+            let { vm, ec } = mount({ o: genBad(), on: { 'click': () => log.push('c') } }, (d) => ({ options: d.o }), (d) => ({ ...d.on }))
+            let old = last()
+            assert.deepEqual(takeErrors(), [MSG])
+            vm.on = { 'click': () => log.push('c'), 'zr:click': () => log.push('z') }
+            await vm.$nextTick()
+            vm.o = genOptions(['line'])
+            await vm.$nextTick()
+            assert.equal(env.records.length, 2)
+            assert.equal(old.chart.isDisposed(), true)
+            assert.deepEqual(typesOf(ec), ['line'])
+            ec.getChart().trigger('click', {})
+            ec.getChart().getZr().trigger('click', {})
+            assert.deepEqual(log, ['c', 'z'])
+        })
+
+        itc('更新時拋錯, 於原物件內補正後恢復, 只重建一次, 其後之更新不再重建', async function() {
+            let log = []
+            let { vm, ec } = mount({ o: genOptions() }, (d) => ({ options: d.o, group: 'g1', loading: true }), () => ({ 'click': () => log.push('c') }))
+            vm.o = genBad()
+            await vm.$nextTick()
+            assert.deepEqual(takeErrors(), [MSG])
+            assert.equal(env.records.length, 1)
+            let { xAxis, yAxis } = genOptions()
+            vm.$set(vm.o, 'yAxis', yAxis)
+            vm.$set(vm.o, 'xAxis', xAxis)
+            await vm.$nextTick()
+            assert.equal(env.records.length, 2)
+            assert.deepEqual(typesOf(ec), ['bar'])
+            assert.equal(argsOf('showLoading').length, 1)
+            assert.equal(ec.getChart().group, 'g1')
+            ec.getChart().trigger('click', {})
+            assert.deepEqual(log, ['c'])
+            vm.o.series[0].data.push(50)
+            await vm.$nextTick()
+            vm.o = genOptions(['line'])
+            await vm.$nextTick()
+            assert.equal(env.records.length, 2)
+            assert.deepEqual(argsOf('setOption').map((v) => v[1]), [{}, { notMerge: false }, { notMerge: true }])
+        })
+
+        itc('連續給錯誤之options時每次皆拋錯, 其後仍可恢復', async function() {
+            let { vm, ec } = mount({ o: genBad() }, (d) => ({ options: d.o }))
+            for (let i = 0; i < 3; i++) {
+                assert.deepEqual(takeErrors(), [MSG])
+                vm.o = genBad()
+                await vm.$nextTick()
+            }
+            assert.deepEqual(takeErrors(), [MSG])
+            assert.deepEqual(env.records.map((r) => !!r.chart.isDisposed()), [true, true, true, false])
+            vm.o = genOptions()
+            await vm.$nextTick()
+            assert.deepEqual(typesOf(ec), ['bar'])
+        })
+
+        itc('重建時拋錯, 新圖表之事件仍綁定, 不沿用舊圖表之登記', async function() {
+            let log = []
+            let { vm, ec } = mount({ o: genBad(), t: '' }, (d) => ({ options: d.o, theme: d.t }), () => ({ 'click': () => log.push('c'), 'zr:click': () => log.push('z') }))
+            vm.t = 'dark'
+            await vm.$nextTick()
+            assert.deepEqual(takeErrors(), [MSG, MSG])
+            assert.equal(env.records.length, 2)
+            assert.deepEqual([argsOf('on').map((v) => v[0]), argsOf('zr.on').filter((v) => v[0] === 'click').length], [['click'], 1])
+            ec.getChart().trigger('click', {})
+            ec.getChart().getZr().trigger('click', {})
+            assert.deepEqual(log, ['c', 'z'])
+        })
+
+        itc('拋錯後同時改options與theme, 只重建一次', async function() {
+            let { vm, ec } = mount({ o: genBad(), t: '' }, (d) => ({ options: d.o, theme: d.t }))
+            takeErrors()
+            vm.o = genOptions()
+            vm.t = 'dark'
+            await vm.$nextTick()
+            assert.equal(env.records.length, 2)
+            assert.equal(last().theme, 'dark')
+            assert.deepEqual(typesOf(ec), ['bar'])
+        })
+
+        itc('拋錯後使用端自行dispose者, 改options時不重建', async function() {
+            //spec: getChart「若自行dispose則視為無圖表而回傳null, 組件不再更新圖表, 至theme或initOptions變更時才重建」
+            let { vm, ec } = mount({ o: genBad() }, (d) => ({ options: d.o }))
+            takeErrors()
+            ec.getChart().dispose()
+            vm.o = genOptions()
+            await vm.$nextTick()
+            same(ec.getChart(), null)
+            assert.equal(env.records.length, 1)
         })
 
     })
@@ -329,6 +458,55 @@ describe('WEchartsVue', function() {
             }
         })
 
+        itc('同一批內同時改變theme與initOptions時只重建一次, 含新物件與原物件內變更之各種組合', async function() {
+            //spec: theme「與initOptions同時變更時只重建一次」
+            let ts = [(vm) => {
+                vm.t = { color: ['#00ff00'] }
+            }, (vm) => {
+                vm.t.color = ['#0000ff']
+            }]
+            let ios = [(vm) => {
+                vm.io = { locale: 'ZH' }
+            }, (vm) => {
+                vm.io.locale = 'ZH'
+            }]
+            for (let ft of ts) {
+                for (let fio of ios) {
+                    let { vm, ec } = mount({ o: genOptions(), t: { color: ['#ff0000'] }, io: { locale: 'EN' } }, (d) => ({ options: d.o, theme: d.t, initOptions: d.io }))
+                    let n = env.records.length
+                    let old = last()
+                    ft(vm)
+                    fio(vm)
+                    await vm.$nextTick()
+                    assert.equal(env.records.length, n + 1)
+                    assert.equal(argsOf('dispose', old).length, 1)
+                    same(last().theme, vm.t)
+                    same(last().opts, vm.io)
+                    same(ec.getChart(), last().chart)
+                    assert.equal(argsOf('setOption').length, 1)
+                }
+            }
+        })
+
+        itc('重建所觸發之事件中又改變initOptions者, 於同一批內再重建, 不遺漏', async function() {
+            let armed = false
+            let { vm, ec } = mount({ o: genOptions(), t: '', io: { locale: 'EN' } }, (d) => ({ options: d.o, theme: d.t, initOptions: d.io }), (d) => ({
+                'updated': () => {
+                    if (armed) {
+                        armed = false
+                        d.io = { locale: 'ZH' }
+                    }
+                },
+            }))
+            armed = true
+            vm.t = 'dark'
+            await vm.$nextTick()
+            assert.equal(env.records.length, 3)
+            same(last().opts, vm.io)
+            assert.equal(vm.io.locale, 'ZH')
+            same(ec.getChart(), last().chart)
+        })
+
     })
 
     describe('group與讀取中動畫', function() {
@@ -440,6 +618,39 @@ describe('WEchartsVue', function() {
             ec.getChart().getZr().trigger('click', 1)
             assert.deepEqual(log.map((v) => v.length), [2, 1, 2])
             assert.deepEqual(log.map((v) => v[0]), ['click', 'finished', 'zr'])
+        })
+
+        itc('首次繪製與重建後之繪製所觸發之事件亦轉發', async function() {
+            //spec: @vue-event「含首次繪製所觸發者」
+            let log = []
+            let { vm } = mount({ o: genOptions(), t: '' }, (d) => ({ options: d.o, theme: d.t }), (d) => ({ 'updated': () => log.push(d.$refs.ec.getChart() === last().chart) }))
+            assert.deepEqual(log, [true]) //處理函數內已可取得該圖表
+            vm.t = 'dark'
+            await vm.$nextTick()
+            assert.equal(env.records.length, 2)
+            assert.deepEqual(log, [true, true])
+        })
+
+        itc('於首次繪製或更新所觸發之事件中銷毀元件時, 釋放圖表且不產生錯誤', async function() {
+            for (let phase of ['mount', 'update']) {
+                let armed = phase === 'mount'
+                let { vm } = mount({ o: genOptions() }, (d) => ({ options: d.o, loading: true }), (d) => ({
+                    'updated': () => {
+                        if (armed) {
+                            armed = false
+                            d.$destroy()
+                        }
+                    },
+                }), true)
+                if (phase === 'update') {
+                    armed = true
+                    vm.o = genOptions(['line'])
+                    await vm.$nextTick()
+                }
+                assert.equal(armed, false)
+                assert.equal(last().chart.isDisposed(), true)
+                assert.equal(argsOf('showLoading').length, phase === 'mount' ? 0 : 1) //銷毀後不再操作圖表
+            }
         })
 
         itc('掛載後新增、移除、更換監聽皆生效', async function() {

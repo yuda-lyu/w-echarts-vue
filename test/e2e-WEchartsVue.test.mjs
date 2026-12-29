@@ -184,6 +184,29 @@ describe('e2e WEchartsVue', function() {
                     over: () => {
                         window.vm.ar.throttle = 2147483648
                     },
+                    freeze: () => {
+                        //固定時鐘並扣住其後所建之計時器, 由__advance推進, 使節流期間之長短與機器快慢無關
+                        let now = Date.now()
+                        let held = new Map()
+                        let id = 0
+                        Date.now = () => now
+                        window.setTimeout = (fn, ms, ...a) => {
+                            held.set(--id, { t: now + (ms || 0), run: () => fn(...a) })
+                            return id
+                        }
+                        window.clearTimeout = (id) => {
+                            held.delete(id)
+                        }
+                        window.__advance = (ms) => {
+                            now += ms
+                            held.forEach((v, k) => {
+                                if (v.t <= now) {
+                                    held.delete(k)
+                                    v.run()
+                                }
+                            })
+                        }
+                    },
                 },
             }),
         }))
@@ -203,11 +226,131 @@ describe('e2e WEchartsVue', function() {
         assert.equal(await color(0), RED)
         await click('slow')
         assert.equal(await resize([720, 700, 680]), '360') //節流期間只有首次
-        await click('over') //超過計時器上限, 以預設100毫秒節流, 最終尺寸必到達
-        await resize([660, 640, 620, 600])
-        await c.page.waitForFunction(() => window.vm.$refs.ec.getChart().getWidth() === 300)
-        let n = (await text()).split(',').length
-        assert.ok(n < 5, `應有節流, 實際重繪${n}次`)
+        let advance = async (ms) => {
+            await c.page.evaluate((ms) => window.__advance(ms), ms)
+            await frames(c.page)
+            return await text()
+        }
+        await click('freeze')
+        await click('over') //超過計時器上限, 以預設100毫秒節流; 更換後立即依目前尺寸重繪一次, 節流自此起算
+        assert.equal((await getBar(c.page, 0)).width, 340)
+        assert.equal(await resize([660, 640, 620, 600]), '') //節流期間不重繪
+        assert.equal(await advance(99), '')
+        await advance(10)
+        assert.equal(await advance(10), '300') //逾100毫秒後以最終尺寸重繪一次; 期滿後偵測器另以計時器發出, 故分兩次推進
+        assert.equal((await getBar(c.page, 0)).width, 300)
+    })
+
+    itc('initOptions固定一個維度時, 容器改變後該維度不變而另一維隨之改變, canvas與svg皆然', async function() {
+        //spec: initOptions「即echarts.init之opts」, 其width、height為圖表尺寸
+        c = await e2e.open(`<div>${btns}<div style="width:50vw;height:50vh" v-for="(io, k) in ios" :key="k"><w-echarts-vue ref="ecs" style="width:100%;height:100%" :options="options" :initOptions="io" :autoresize="{ throttle: 0, onResize: () => n[k]++ }"></w-echarts-vue></div></div>`, () => ({
+            data: () => ({
+                log: [],
+                acts: {},
+                options: window.genOptions('#ff0000'),
+                n: [0, 0, 0, 0, 0],
+                ios: [
+                    { renderer: 'canvas', width: 200 },
+                    { renderer: 'svg', width: 200 },
+                    { renderer: 'canvas', height: 120 },
+                    { renderer: 'svg', height: 120 },
+                    { renderer: 'canvas', width: 200, height: 120 },
+                ],
+            }),
+        }))
+        //sizes, 圖表所報之尺寸與畫面上繪圖元素之尺寸
+        let sizes = () => c.page.evaluate(() => window.vm.$refs.ecs.map((ec) => {
+            let r = ec.$el.querySelector('canvas, svg').getBoundingClientRect()
+            let chart = ec.getChart()
+            return `${chart.getWidth()}x${chart.getHeight()} ${r.width}x${r.height}`
+        }))
+        let twice = (v) => `${v} ${v}`
+        let n = () => c.page.evaluate(() => [...window.vm.n])
+        assert.deepEqual(await sizes(), ['200x300', '200x300', '400x120', '400x120', '200x120'].map(twice))
+        await c.page.setViewportSize({ width: 800, height: 500 }) //只改高
+        await frames(c.page)
+        assert.deepEqual(await sizes(), ['200x250', '200x250', '400x120', '400x120', '200x120'].map(twice))
+        assert.deepEqual(await n(), [1, 1, 0, 0, 0]) //固定之維度不隨容器變化, 故該維改變時不重繪
+        await c.page.setViewportSize({ width: 700, height: 500 }) //只改寬
+        await frames(c.page)
+        assert.deepEqual(await sizes(), ['200x250', '200x250', '350x120', '350x120', '200x120'].map(twice))
+        assert.deepEqual(await n(), [1, 1, 1, 1, 0])
+    })
+
+    itc('掛載時與更新時options使echarts拋錯, 改給正確options後皆畫出, 真滑鼠點長條照常轉發', async function() {
+        //spec: options「內容使echarts拋錯者, 改給正確內容後重建圖表而恢復」
+        c = await e2e.open(`<div>${btns}<w-echarts-vue ref="ec" style="width:400px;height:300px" :options="options" @click="(ev) => log.push(ev.name)"></w-echarts-vue></div>`, () => ({
+            data: () => {
+                let genBad = () => {
+                    let o = window.genOptions('#ff0000')
+                    delete o.xAxis
+                    return o
+                }
+                return {
+                    log: [],
+                    options: genBad(),
+                    acts: {
+                        bad: () => {
+                            window.vm.options = genBad()
+                        },
+                        good: () => {
+                            window.vm.options = window.genOptions('#0000ff')
+                        },
+                        fix: () => {
+                            window.vm.$set(window.vm.options, 'xAxis', { type: 'category', data: ['a', 'b', 'c'] })
+                        },
+                    },
+                }
+            },
+        }))
+        //takeErrors, 取出已發生之頁面錯誤, 使itc之檢查只及於其後
+        let takeErrors = () => c.errors.splice(0).filter((v) => v.includes('xAxis "0" not found')).length
+        let hit = async (i) => {
+            let p = await getBar(c.page, i)
+            await c.page.mouse.click(p.x, p.y)
+            await frames(c.page)
+        }
+        assert.ok(takeErrors() > 0, '掛載時應拋錯(前提)')
+        await click('good')
+        assert.equal(await color(0), BLUE)
+        await hit(0)
+        assert.equal(await text(), 'a')
+        await click('bad')
+        assert.ok(takeErrors() > 0, '更新時應拋錯(前提)')
+        await click('fix')
+        assert.equal(await color(0), RED)
+        await hit(1)
+        assert.equal(await text(), 'a,b')
+    })
+
+    itc('首次繪製所觸發之finished亦轉發; theme與initOptions同時改變時只重建一次', async function() {
+        //spec: @vue-event「含首次繪製所觸發者」; theme「與initOptions同時變更時只重建一次」
+        c = await e2e.open(`<div>${btns}<w-echarts-vue ref="ec" style="width:400px;height:300px" :options="options" :theme="theme" :initOptions="io" @finished="log.push($refs.ec.getChart().getId())"></w-echarts-vue></div>`, () => ({
+            data: () => {
+                let options = window.genOptions('')
+                delete options.color
+                return {
+                    log: [],
+                    options,
+                    theme: { color: ['#ff0000'] },
+                    io: { renderer: 'svg' },
+                    acts: {
+                        both: () => {
+                            window.vm.theme = { color: ['#0000ff'] }
+                            window.vm.io.renderer = 'canvas'
+                        },
+                    },
+                }
+            },
+        }))
+        let id = () => c.page.evaluate(() => window.vm.$refs.ec.getChart().getId())
+        let id0 = await id()
+        assert.equal(await text(), id0) //無動畫者於首次繪製當下即完成
+        await click('both')
+        let id1 = await id()
+        assert.notEqual(id1, id0)
+        assert.equal(await text(), `${id0},${id1}`)
+        assert.equal(await color(0), BLUE)
     })
 
     itc('以真滑鼠點長條轉發click與zr:click; .once只觸發一次; 掛載後增減之監聽生效', async function() {
