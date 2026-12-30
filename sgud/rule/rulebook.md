@@ -31,8 +31,8 @@
 
 ## R3 事件轉發:圖表上每個事件名稱只綁一個轉發函數,以`$emit`分派
 
-- **規則**:`syncEvents`比對`$listeners`之事件名稱(剝除`~`、`!`、`&`)與已綁者,只增減差異;轉發函數為`(...args) => vo.$emit(name, ...args)`,不直接把`$listeners`之函數交給ECharts,否則掛載後之增減與`.once`皆不生效.於`init`與`$listeners`變更時呼叫.`init`於建立圖表後、`setOption`之前以新的登記表綁定,使`setOption`拋錯時事件亦已綁定,且不沿用舊圖表之登記;首次繪製所觸發之`updated`、`rendered`、`finished`因此亦轉發,時點早於父層之`mounted`.
-- **盤點指令**:`git grep -nE "\.(on|off)\(" -- src/components`,預期0筆(綁定與解除只在`syncEvents`以`[method]`呼叫).
+- **規則**:`syncEvents`比對`$listeners`之事件名稱(剝除`~`、`!`、`&`)與已綁者,只增減差異;轉發函數為`(...args) => vo.$emit(name, ...args)`,不直接把`$listeners`之函數交給ECharts,否則掛載後之增減與`.once`皆不生效.於`init`與`$listeners`變更時呼叫.`init`於建立圖表後、`setOption`之前以新的登記表綁定,使`setOption`拋錯時事件亦已綁定,且不沿用舊圖表之登記;首次繪製所觸發之`updated`、`rendered`、`finished`因此亦轉發,時點早於父層之`mounted`(`lazyUpdate: true`者於下一幀才繪製,晚於父層之`mounted`;`finished`沒有參數).
+- **盤點指令**:`git grep -nE "\.(on|off)\(" -- src/components`,預期2筆(`checkLazy`判定用之登記與解除各1,R8;轉發之綁定與解除只在`syncEvents`以`[method]`呼叫).
 - **對應測試**:`unit-WEchartsVue`之〈事件〉;`e2e-WEchartsVue`之滑鼠點擊案.
 - **同類元件之現況**:w-plot-vue以`v-on="$listeners"`交給內層之Vue元件,語意相同;w-highcharts-vue不轉發事件.
 
@@ -74,7 +74,15 @@
 ## R8 重建圖表一律以`nRebuild`要求;`setOption`曾拋錯之圖表於下次更新時重建
 
 - **規則**:①要重建圖表者只累加`nRebuild`,由其watcher呼叫`reinit`,不直接呼叫`reinit`;`nRebuild`之watcher須列於會累加它之各watcher之後,Vue依建立順序執行,故同一批內之多項變更只重建一次,仍於該批內完成,重建途中又變更者於同一批內再重建而不遺漏.②`setOption`一律經`applyOptions`:呼叫前記`failed`為true,完成才改為false;`updateChart`遇`failed`為true者改為要求重建.
+  ③`updateOptions`給`lazyUpdate: true`者,ECharts於下一幀才套用,其拋錯不經`applyOptions`,由`checkLazy`判定:ECharts套用完成即送出`updated`,拋錯者不送,故於該幀之後仍未收到者記`failed`為true(ECharts之幀迴圈先登記,本處之函數於其後執行).於該判定之前即再更新者(例如使用端於拋錯時隨即改`options`),把`lazyUpdate`改以存取器傳入:ECharts停在處理中時於讀取設定之前即返回,未被讀取即表示本次被略過,立即累加`nRebuild`.未給`lazyUpdate`者之路徑與傳入之物件皆不變.
+- **延後套用之量測**(2026-12-31,真瀏覽器;21種輸入×掛載時或更新時×換新物件或原物件內補正,延後與否各84格):改前延後者20格未恢復;改後與未延後者相同,只餘1格(`series.coordinateSystem`為未知名稱者,ECharts只警告而不拋錯,原物件內移除該鍵不會被合併更新移除,屬R2之既定行為).
 - **為何須重建**:ECharts於套用設定時拋錯(缺座標軸、未知之元件類型等)後停在處理中之狀態,同一實例其後之`setOption`皆被略過;於繪製時拋錯者(使用端之格式化函數拋錯)雖可續用,由外部分不出是哪一種,故一律重建.
-- **刻意之界限**:`manualUpdate`為true者由使用端自行更新,元件不自動恢復;使用端直接對`getChart()`所得實例呼叫`setOption`而拋錯者,元件無從得知.
-- **盤點指令**:`git grep -nE "nRebuild|reinit\(" -- src/components/WEchartsVue.vue`,預期9筆(註解3、宣告1、累加3、watcher 1、呼叫`reinit`1);`git grep -n "applyOptions" -- src`,預期3筆(定義1,`init`、`updateChart`各1).
-- **對應測試**:`unit-WEchartsVue`之〈setOption拋錯後之恢復〉〈theme與initOptions〉;`e2e-WEchartsVue`之拋錯恢復案與首次繪製案.
+- **刻意之界限**:`updateOptions`同時給`lazyUpdate: true`與`silent: true`者,ECharts不送出`updated`,拋錯後實例仍可用者(例如格式化函數拋錯)不重建,停在處理中者照常重建.`manualUpdate`為true者由使用端自行更新,元件不自動恢復;使用端直接對`getChart()`所得實例呼叫`setOption`而拋錯者,元件無從得知.
+- **盤點指令**:`git grep -nE "nRebuild|reinit\(" -- src/components/WEchartsVue.vue`,預期10筆(註解3、宣告1、累加4、watcher 1、呼叫`reinit`1);`git grep -n "applyOptions" -- src`,預期3筆(定義1,`init`、`updateChart`各1).
+- **對應測試**:`unit-WEchartsVue`之〈setOption拋錯後之恢復〉〈theme與initOptions〉;`e2e-WEchartsVue`之拋錯恢復案、延後套用而拋錯之兩案與首次繪製案.
+
+## R9 元件所用之ECharts以靜態屬性`echarts`交出
+
+- **規則**:元件之選項物件以靜態屬性`echarts`交出`iniEcharts()`所得之命名空間(同一個變數,不另匯入),`src`與`dist`皆同.註冊於模組層之內容(`registerTheme`、`registerMap`、`connect`、`registerTransform`等)只對同一份ECharts有效:`dist`內含自己之一份,以`src`引用而使用端之ECharts版本不同或未去重者亦為兩份,故說明與示範一律以`WEchartsVue.echarts`呼叫,不寫`echarts.registerTheme`.
+- **刻意之界限**:不提供各函數之轉發(`WEchartsVue.registerTheme`等),也不另由套件入口具名匯出(`dist`之匯出為元件本身).
+- **對應測試**:`unit-WEchartsVue`之〈靜態屬性echarts〉;`e2e-WEchartsVue`之主題與連動案.

@@ -43,6 +43,7 @@ let wrap = (o, names, calls, pre) => {
     }
 }
 export default () => ({
+    ...echarts,
     init: (el, theme, opts) => {
         //無容器可量測, 未指定或指定為'auto'之維度以400x300代之
         let size = (v, def) => (v == null || v === 'auto' ? def : v)
@@ -116,7 +117,7 @@ class El {
 /**
  * 載入Vue與WEchartsVue元件, 使用後須呼叫restore還原全域與模組掛鉤
  *
- * @returns {Promise} 回傳Promise，resolve回傳物件{Vue,records,mount,restore}，records為依建立順序之圖表紀錄{el,theme,opts,chart,calls}，
+ * @returns {Promise} 回傳Promise，resolve回傳物件{Vue,Cmp,records,mount,restore}，Cmp為元件，records為依建立順序之圖表紀錄{el,theme,opts,chart,calls}，
  * mount(data, genProps, genOn)以data為父層資料掛載元件並回傳{vm,ec}，genProps、genOn收到父層資料，回傳傳入元件之props與監聽
  */
 async function loadVue() {
@@ -178,6 +179,7 @@ async function loadVue() {
         Vue.config.devtools = false
         let fp = path.join(root, 'src', 'components', 'WEchartsVue.vue')
         let Cmp = (await import(pathToFileURL(fp).href)).default
+        gs.window.requestAnimationFrame = (f) => setTimeout(f, 16) //載入echarts之後才給: 其於node以16毫秒之計時器代替幀, 同時長之計時器依登記順序執行, 故先後同瀏覽器
         let mount = (data, genProps, genOn = () => ({})) => {
             let vm = new Vue({
                 data: () => data,
@@ -187,7 +189,7 @@ async function loadVue() {
             }).$mount()
             return { vm, ec: vm.$refs.ec }
         }
-        return { Vue, records: globalThis[KEY], mount, restore }
+        return { Vue, Cmp, records: globalThis[KEY], mount, restore }
     }
     catch (err) {
         restore()

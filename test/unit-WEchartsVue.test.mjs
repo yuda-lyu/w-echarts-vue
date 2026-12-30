@@ -115,6 +115,34 @@ describe('WEchartsVue', function() {
 
     })
 
+    describe('靜態屬性echarts', function() {
+        //spec: README〈主題與連動〉「以 WEchartsVue.echarts 註冊者, 元件讀得到」
+
+        itc('為元件所用之同一份: 以其registerTheme註冊之主題名稱可供theme使用, 以其connect連動group相同之圖表', async function() {
+            let { echarts } = env.Cmp
+            echarts.registerTheme('themeForTest', { backgroundColor: '#123456' })
+            let { vm } = mount({ o: genOptions() }, (d) => ({ options: { ...d.o, dataZoom: [{ type: 'inside' }] }, theme: 'themeForTest', group: 'groupForTest' }))
+            let a = last().chart
+            mount({ o: genOptions() }, (d) => ({ options: { ...d.o, dataZoom: [{ type: 'inside' }] }, group: 'groupForTest' }))
+            let b = last().chart
+            assert.equal(a.getOption().backgroundColor, '#123456')
+            echarts.connect('groupForTest')
+            try {
+                a.dispatchAction({ type: 'dataZoom', start: 20, end: 80 })
+                await vm.$nextTick()
+                assert.deepEqual([a, b].map((c) => c.getOption().dataZoom[0].end), [80, 80])
+            }
+            finally {
+                echarts.disconnect('groupForTest')
+            }
+            //以其init建立者亦列入紀錄, 即為元件所用之init
+            let n = env.records.length
+            echarts.init(null, null, {}).dispose()
+            assert.equal(env.records.length, n + 1)
+        })
+
+    })
+
     describe('建立', function() {
 
         itc('以theme、initOptions建立, 並套用options、updateOptions、group與讀取中動畫', function() {
@@ -320,6 +348,159 @@ describe('WEchartsVue', function() {
             assert.equal(env.records.length, 2)
             assert.equal(last().theme, 'dark')
             assert.deepEqual(typesOf(ec), ['bar'])
+        })
+
+        //stuck, 使echarts停在處理中(同其於下一幀繪製時拋錯後之狀態): 其後之setOption皆被略過而不拋錯, 只於主控台留一則訊息
+        let stuck = () => {
+            last().chart.__flagInMainProcess = true
+        }
+
+        itc('對照: echarts停在處理中時略過其後之setOption而不拋錯, 只留一則訊息', function() {
+            let { ec } = mount({}, () => ({ options: genOptions(), updateOptions: { lazyUpdate: true } }))
+            stuck()
+            last().chart.setOption(genOptions(['line']), true)
+            assert.deepEqual(typesOf(ec), ['bar'])
+            assert.equal(warns.splice(0).length, 1) //echarts自身之訊息
+        })
+
+        itc('給lazyUpdate者, 其後之更新被echarts略過時以目前options重建一次, 事件照常轉發', async function() {
+            //spec: options「內容使echarts拋錯者, 其後變更options時以新內容重建圖表而恢復」, 給lazyUpdate者同此
+            let log = []
+            for (let how of ['renew', 'mutate']) {
+                env.records.length = 0
+                let { vm, ec } = mount({ o: genOptions() }, (d) => ({ options: d.o, updateOptions: { lazyUpdate: true } }), () => ({ 'click': () => log.push(how) }))
+                stuck()
+                if (how === 'renew') {
+                    vm.o = genOptions(['line'])
+                }
+                else {
+                    vm.o.series.push({ type: 'line', name: 's1', data: [1, 2, 3] })
+                }
+                await vm.$nextTick()
+                assert.equal(warns.splice(0).length, 1, how) //echarts自身之訊息
+                assert.deepEqual(env.records.map((r) => !!r.chart.isDisposed()), [true, false], how)
+                assert.deepEqual(argsOf('setOption').map((v) => [v[0], v[1]]), [[vm.o, { lazyUpdate: true }]], how)
+                ec.getChart().trigger('click', {})
+                //新圖表未被略過: 不再重建
+                vm.o = genOptions()
+                await vm.$nextTick()
+                assert.equal(env.records.length, 2, how)
+            }
+            assert.deepEqual(log, ['renew', 'mutate'])
+        })
+
+        itc('給lazyUpdate而未被略過者不重建, 其updateOptions原樣傳入; 改為不給之後亦然', async function() {
+            let { vm } = mount({ o: genOptions(), u: { lazyUpdate: true, silent: true, notMerge: undefined } }, (d) => ({ options: d.o, updateOptions: d.u }))
+            vm.o = genOptions(['line'])
+            await vm.$nextTick()
+            vm.u = { silent: true }
+            vm.o.series[0].data.push(50)
+            await vm.$nextTick()
+            vm.o = genOptions()
+            await vm.$nextTick()
+            assert.equal(env.records.length, 1)
+            assert.deepEqual(argsOf('setOption').map((v) => ({ ...v[1] })), [
+                { lazyUpdate: true, silent: true, notMerge: true },
+                { lazyUpdate: undefined, silent: true, notMerge: false },
+                { silent: true, notMerge: true },
+            ])
+        })
+
+        //nextFrame, 等下一幀(晚於echarts與元件於先前登記者)
+        let nextFrame = () => new Promise((resolve) => window.requestAnimationFrame(resolve))
+
+        //dropPending, 使延後套用於下一幀未完成而實例仍可用(同該幀拋錯而echarts已還原其狀態者), 不真的拋錯(於計時器內拋錯即為行程之未攔截例外)
+        let dropPending = () => {
+            last().chart.__pendingUpdate = null
+        }
+
+        itc('給lazyUpdate而於下一幀未完成者(實例仍可用), 其後變更options時重建一次, 不再對舊圖表setOption', async function() {
+            //spec: 同上; 拋錯後仍可用者若不重建, 於原物件內移除之鍵會因合併更新而留存
+            for (let how of ['renew', 'mutate']) {
+                env.records.length = 0
+                let { vm } = mount({ o: genOptions() }, (d) => ({ options: d.o, updateOptions: { lazyUpdate: true } }))
+                let old = last()
+                dropPending()
+                await nextFrame()
+                assert.equal(env.records.length, 1, how) //未變更者不重建
+                assert.equal(old.calls.filter((v) => v.name === 'off' && v.args[0] === 'updated').length, 1, how) //不留下判定用之監聽
+                if (how === 'renew') {
+                    vm.o = genOptions(['line'])
+                }
+                else {
+                    vm.o.series.push({ type: 'line', name: 's1', data: [1, 2, 3] })
+                }
+                await vm.$nextTick()
+                assert.equal(env.records.length, 2, how)
+                assert.deepEqual(old.calls.filter((v) => v.name === 'setOption').length, 0, how)
+                //新圖表於下一幀完成: 不再重建
+                await nextFrame()
+                vm.o = genOptions()
+                await vm.$nextTick()
+                assert.equal(env.records.length, 2, how)
+            }
+        })
+
+        itc('給lazyUpdate而於下一幀完成者, 與於該幀之前即再更新者, 皆不重建; 使用端對updated之監聽不因判定而被移除', async function() {
+            let nUpdated = 0
+            let { vm } = mount({ o: genOptions() }, (d) => ({ options: d.o, updateOptions: { lazyUpdate: true } }), () => ({ updated: () => nUpdated++ }))
+            vm.o = genOptions(['line'])
+            await vm.$nextTick()
+            await nextFrame()
+            assert.equal(last().chart.getOption().series[0].type, 'line')
+            assert.equal(nUpdated, 1)
+            last().chart.trigger('updated')
+            assert.equal(nUpdated, 2)
+            vm.o = genOptions()
+            await vm.$nextTick()
+            await nextFrame()
+            vm.o.series[0].data.push(50)
+            await vm.$nextTick()
+            assert.equal(env.records.length, 1)
+            assert.equal(argsOf('setOption').length, 3)
+        })
+
+        itc('給lazyUpdate與silent者echarts恆不送出updated, 不據以重建; 於下一幀之前已重建或卸載者不影響新圖表', async function() {
+            let { vm } = mount({ o: genOptions(), t: '', u: { lazyUpdate: true, silent: true } }, (d) => ({ options: d.o, theme: d.t, updateOptions: d.u }))
+            await nextFrame()
+            vm.o = genOptions(['line'])
+            await vm.$nextTick()
+            assert.equal(env.records.length, 1)
+            //舊圖表之判定於其銷毀後才執行
+            vm.u = { lazyUpdate: true }
+            vm.o = genOptions()
+            await vm.$nextTick()
+            vm.u = {}
+            vm.t = 'dark'
+            await vm.$nextTick()
+            assert.equal(env.records.length, 2)
+            await nextFrame()
+            vm.o = genOptions(['line'])
+            await vm.$nextTick()
+            assert.equal(env.records.length, 2)
+        })
+
+        itc('未給lazyUpdate者, 更新被echarts略過時不重建(此時為使用端於其處理途中變更)', async function() {
+            let { vm } = mount({ o: genOptions() }, (d) => ({ options: d.o }))
+            stuck()
+            vm.o = genOptions(['line'])
+            await vm.$nextTick()
+            assert.equal(warns.splice(0).length, 1)
+            assert.equal(env.records.length, 1)
+        })
+
+        itc('重建之後為新圖表, 不沿用重建之前為延後套用之紀錄', async function() {
+            let { vm } = mount({ o: genOptions(), t: '', u: { lazyUpdate: true } }, (d) => ({ options: d.o, theme: d.t, updateOptions: d.u }))
+            vm.u = {}
+            vm.t = 'dark'
+            await vm.$nextTick()
+            assert.equal(env.records.length, 2)
+            assert.deepEqual(argsOf('setOption').map((v) => Object.keys(v[1])), [[]])
+            stuck()
+            vm.o = genOptions(['line'])
+            await vm.$nextTick()
+            assert.equal(warns.splice(0).length, 1)
+            assert.equal(env.records.length, 2)
         })
 
         itc('拋錯後使用端自行dispose者, 改options時不重建', async function() {

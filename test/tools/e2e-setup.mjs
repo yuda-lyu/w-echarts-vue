@@ -198,8 +198,14 @@ function createE2e(name) {
                 window.vm = new Vue({ el: '#app', template, ...opt })
             }
         }, template)
-        await page.evaluate(`mountHost((${setupInPage.toString()})())`)
-        await frames(page)
+        try {
+            await page.evaluate(`mountHost((${setupInPage.toString()})())`)
+            await frames(page)
+        }
+        catch (err) {
+            await browser.close() //呼叫端取不到close, 不關閉則測試行程不結束
+            throw err
+        }
         return { page, errors, requests, close: () => browser.close() }
     }
 

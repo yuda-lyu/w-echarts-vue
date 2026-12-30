@@ -175,6 +175,26 @@ Use `getChart` for accessing the inner chart instance:
 let chart = this.$refs.ec.getChart()
 ```
 
+### 主題與連動
+
+元件之靜態屬性 `echarts` 為元件所用之同一份 ECharts,註冊主題、註冊地圖與跨圖表連動皆以它呼叫.使用端另行載入之 ECharts 與元件所用者不同份,對其註冊者元件讀不到:
+```alias
+import WEchartsVue from 'w-echarts-vue'
+
+//theme, 註冊後以名稱指定
+WEchartsVue.echarts.registerTheme('myTheme', { backgroundColor: '#123456' })
+
+//connect, 連動 group 相同之圖表
+WEchartsVue.echarts.connect('myGroup')
+
+//template
+<w-echarts-vue theme="myTheme" group="myGroup" :options="optionsA"></w-echarts-vue>
+<w-echarts-vue theme="myTheme" group="myGroup" :options="optionsB"></w-echarts-vue>
+```
+
+- 以 `<script>` 載入者為 `window['w-echarts-vue'].echarts`.
+- `theme` 亦可直接給主題物件(`:theme="{ backgroundColor: '#123456' }"`),不須註冊.
+
 ### 更新 options
 
 | 使用端之改法 | 更新方式 |
@@ -183,21 +203,27 @@ let chart = this.$refs.ec.getChart()
 | 在原物件內修改(`this.options.series[0].data.push(1)`) | 合併更新(`notMerge: false`) |
 | `manualUpdate` 為 `true` | 不更新,也不走訪 `options` 之內容;由使用端以 `getChart().setOption(...)` 更新 |
 
+- 在原物件內修改者,須為 Vue 2 偵測得到之改法:陣列之元素以 `splice` 置換(`data.splice(0, 1, 9)`,不用 `data[0] = 9`),原本沒有之鍵則整個換成新物件.
 - 合併更新時,ECharts 不移除既有之系列:在原物件內刪掉 `series` 之一項後,該系列仍會顯示.要移除者擇一:改給新物件,或給 `:updateOptions="{ replaceMerge: ['series'] }"`.
 - `updateOptions` 有給 `notMerge` 者,以其為準;值為 `undefined` 或 `null` 者視為未給.
-- `options` 之內容使 ECharts 拋錯時(例如長條圖未給座標軸),其後變更 `options` 即以新內容重建圖表而恢復.`manualUpdate` 為 `true` 者不自動恢復:請變更 `theme` 或 `initOptions`,或以 `:key` 重新建立元件.
+- `options` 之內容使 ECharts 拋錯時(例如長條圖未給座標軸),其後變更 `options` 即以新內容重建圖表而恢復;`updateOptions` 給 `lazyUpdate: true`(於下一幀才套用)者亦同.`manualUpdate` 為 `true` 者不自動恢復:請變更 `theme` 或 `initOptions`,或以 `:key` 重新建立元件.
 - `theme` 與 `initOptions` 變更時重建圖表,兩者同時變更只重建一次.
 - 資料量大時(例如數萬點之 `[x, y]` 資料)建議用 `manualUpdate`;由 `true` 改為 `false` 之當下不重繪,其後變更 `options` 才自動重繪.
 
 ### 事件
 
 - ZRender 事件以 `zr:` 前綴綁定,例如 `@zr:click`.
-- 首次繪製所觸發之事件(`updated`、`rendered`,以及無動畫時之 `finished`)亦轉發,時點早於父層之 `mounted`.
+- 首次繪製所觸發之事件(`updated`、`rendered`,以及無動畫時之 `finished`)亦轉發,時點早於父層之 `mounted`;`updateOptions` 給 `lazyUpdate: true` 者於下一幀才繪製,故晚於父層之 `mounted`.
+- 事件之處理函數收到 ECharts 之事件參數物件;`finished` 沒有參數.
 - 於 `rendered`、`finished` 之處理函數內要呼叫 `getChart().setOption(...)` 者,請延至 `$nextTick`:ECharts 可能仍在處理前一次更新而略過該次呼叫.
 - 掛載後增減之監聽(例如以 `v-on="listeners"` 給予,而 `listeners` 改變)隨之生效.
 - `.once` 只觸發一次,圖表因 `theme` 或 `initOptions` 變更而重建後亦不再觸發.`.capture`、`.passive` 為 DOM 事件之修飾字,對元件事件無作用.
 
 ## Breaking changes
+
+版本晚於 1.0.98:
+
+- **`updateOptions` 給 `lazyUpdate: true` 而 `options` 之內容使 ECharts 拋錯後,其後變更 `options` 會重建圖表**:原本不重建.直接綁在 `getChart()` 所得實例上之監聽,請於重建後重新綁定,並重新取得實例.未給 `lazyUpdate` 者不變.
 
 版本晚於 1.0.97:
 
@@ -210,7 +236,7 @@ let chart = this.$refs.ec.getChart()
 
 - **`manualUpdate` 由 `true` 改為 `false` 時,同時在原物件內所做之修改不重繪**:原本會重繪.請於改為 `false` 之後(`$nextTick`)再修改,或同時改給新物件.
 - **在原物件內修改 `theme` 會重建圖表**:原本不生效,須改給新物件.不要重建者,請勿修改已傳入之 `theme` 物件.
-- **在原物件內修改 `autoresize` 之 `throttle` 會生效**:原本仍用舊值.
+- **在原物件內修改 `autoresize` 之 `throttle` 會生效**:原本仍用舊值.物件內原本沒有 `throttle` 者,請整個換成新物件.
 - **`autoresize` 之 `throttle` 超過 2147483647 時視為未給,以預設 100 毫秒節流**:原本變成完全不節流.
 - **`.once` 只觸發一次**:原本每次都觸發.每次都要收到者,請移除 `.once`.
 - **掛載後新增之監聽會收到事件,移除者不再收到**:原本只有掛載當時之監聽有效.

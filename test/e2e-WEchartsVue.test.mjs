@@ -323,6 +323,110 @@ describe('e2e WEchartsVue', function() {
         assert.equal(await text(), 'a,b')
     })
 
+    itc('給lazyUpdate而於下一幀拋錯者, 改給正確options或於原物件內補正後皆畫出, 真滑鼠點長條照常轉發', async function() {
+        //spec: updateOptions「lazyUpdate為true者於下一幀才套用」; options「內容使echarts拋錯者…重建圖表而恢復」
+        c = await e2e.open(`<div>${btns}<w-echarts-vue ref="ec" style="width:400px;height:300px" :options="options" :updateOptions="{ lazyUpdate: true }" @click="(ev) => log.push(ev.name)"></w-echarts-vue></div>`, () => ({
+            data: () => {
+                //漸層之顏色無效: 於繪製至畫布時才拋錯
+                let bad = () => ({ type: 'linear', x: 0, y: 0, x2: 0, y2: 1, colorStops: [{ offset: 0, color: 'nope(' }, { offset: 1, color: '#00f' }] })
+                let genBad = () => {
+                    let o = window.genOptions('#ff0000')
+                    o.series[0].itemStyle = { color: bad() }
+                    return o
+                }
+                return {
+                    log: [],
+                    options: genBad(),
+                    acts: {
+                        bad: () => {
+                            window.vm.options = genBad()
+                        },
+                        good: () => {
+                            window.vm.options = window.genOptions('#0000ff')
+                        },
+                        fix: () => {
+                            window.vm.options.series[0].itemStyle.color = '#ff0000'
+                        },
+                    },
+                }
+            },
+        }))
+        let takeErrors = () => c.errors.splice(0).length
+        let hit = async (i) => {
+            let p = await getBar(c.page, i)
+            await c.page.mouse.click(p.x, p.y)
+            await frames(c.page)
+        }
+        assert.ok(takeErrors() > 0, '首次繪製時應拋錯(前提)')
+        await click('good')
+        takeErrors() //舊圖表於重建前之訊息
+        await frames(c.page)
+        assert.equal(await color(0), BLUE)
+        await hit(0)
+        assert.equal(await text(), 'a')
+        await click('bad')
+        assert.ok(takeErrors() > 0, '更新時應拋錯(前提)')
+        await click('fix')
+        takeErrors()
+        await frames(c.page)
+        assert.equal(await color(0), RED)
+        await hit(1)
+        assert.equal(await text(), 'a,b')
+    })
+
+    itc('給lazyUpdate而於下一幀拋錯、其後實例仍可用者, 於原物件內移除該設定後亦恢復: 不再拋錯, 移除者不留存', async function() {
+        //spec: 同上(軸標籤之格式化函數拋錯; 合併更新不移除既有之鍵, 故須重建)
+        c = await e2e.open(`<div>${btns}<w-echarts-vue ref="ec" style="width:400px;height:300px" :options="options" :updateOptions="{ lazyUpdate: true }"></w-echarts-vue></div>`, () => ({
+            data: () => {
+                let options = window.genOptions('#0000ff')
+                options.xAxis.axisLabel = {
+                    formatter: () => {
+                        throw new Error('formatter')
+                    },
+                }
+                return {
+                    log: [],
+                    options,
+                    acts: {
+                        fix: () => {
+                            window.vm.$delete(window.vm.options.xAxis, 'axisLabel')
+                        },
+                    },
+                }
+            },
+        }))
+        await frames(c.page)
+        assert.ok(c.errors.splice(0).some((v) => /formatter/.test(v)), '首次繪製時應拋錯(前提)')
+        let id = await c.page.evaluate(() => window.vm.$refs.ec.getChart().getId())
+        await click('fix')
+        await frames(c.page)
+        assert.deepEqual(c.errors.splice(0), [])
+        assert.equal(await color(0), BLUE)
+        let r = await c.page.evaluate(() => {
+            let chart = window.vm.$refs.ec.getChart()
+            return { id: chart.getId(), formatter: typeof chart.getOption().xAxis[0].axisLabel.formatter }
+        })
+        assert.equal(r.formatter === 'function', false)
+        assert.notEqual(r.id, id)
+    })
+
+    itc('以元件之靜態屬性echarts註冊之主題與連動有效', async function() {
+        //spec: README〈主題與連動〉
+        c = await e2e.open('<div><w-echarts-vue v-for="k in ks" :key="k" :ref="k" style="width:400px;height:250px" :options="options" theme="themeForTest" group="groupForTest"></w-echarts-vue></div>', () => {
+            let m = window['w-echarts-vue']
+            window.ec = (m.default || m).echarts
+            window.ec.registerTheme('themeForTest', { backgroundColor: '#123456' })
+            window.ec.connect('groupForTest')
+            return { data: () => ({ ks: ['a', 'b'], options: { ...window.genOptions('#ff0000'), dataZoom: [{ type: 'inside' }] } }) }
+        })
+        let r = await c.page.evaluate(() => {
+            let [a, b] = ['a', 'b'].map((k) => window.vm.$refs[k][0].getChart())
+            a.dispatchAction({ type: 'dataZoom', start: 20, end: 80 })
+            return { ends: [a, b].map((v) => v.getOption().dataZoom[0].end), bg: a.getOption().backgroundColor, same: window.ec.getInstanceByDom(a.getDom()) === a }
+        })
+        assert.deepEqual(r, { ends: [80, 80], bg: '#123456', same: true })
+    })
+
     itc('首次繪製所觸發之finished亦轉發; theme與initOptions同時改變時只重建一次', async function() {
         //spec: @vue-event「含首次繪製所觸發者」; theme「與initOptions同時變更時只重建一次」
         c = await e2e.open(`<div>${btns}<w-echarts-vue ref="ec" style="width:400px;height:300px" :options="options" :theme="theme" :initOptions="io" @finished="log.push($refs.ec.getChart().getId())"></w-echarts-vue></div>`, () => ({
