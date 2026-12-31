@@ -221,6 +221,10 @@ WEchartsVue.echarts.connect('myGroup')
 
 ## Breaking changes
 
+版本晚於 1.0.99:
+
+- **沒有 `requestAnimationFrame` 之環境(例如預設之 jsdom)中,`updateOptions` 可給 `lazyUpdate: true`**:原本拋錯.使用端無須修改.
+
 版本晚於 1.0.98:
 
 - **`updateOptions` 給 `lazyUpdate: true` 而 `options` 之內容使 ECharts 拋錯後,其後變更 `options` 會重建圖表**:原本不重建.直接綁在 `getChart()` 所得實例上之監聽,請於重建後重新綁定,並重新取得實例.未給 `lazyUpdate` 者不變.

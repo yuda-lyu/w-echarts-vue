@@ -315,8 +315,7 @@ export default {
             let onUpdated = () => {
                 done = true
             }
-            chart.on('updated', onUpdated)
-            window.requestAnimationFrame(() => {
+            let check = () => {
                 if (chart.isDisposed()) {
                     return
                 }
@@ -324,7 +323,14 @@ export default {
                 if (!done) {
                     vo.failed = true
                 }
-            })
+            }
+            chart.on('updated', onUpdated)
+            if (typeof window.requestAnimationFrame === 'function') {
+                window.requestAnimationFrame(check)
+            }
+            else {
+                setTimeout(check, 16) //無此函數之環境(例如預設之jsdom), echarts以16毫秒之計時器代替幀且已先登記; 同時長者依登記順序執行, 不可更短
+            }
         },
 
         /**

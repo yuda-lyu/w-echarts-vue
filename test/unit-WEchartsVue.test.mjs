@@ -460,6 +460,42 @@ describe('WEchartsVue', function() {
             assert.equal(argsOf('setOption').length, 3)
         })
 
+        itc('沒有requestAnimationFrame之環境, 給lazyUpdate者照常掛載: 完成者其後變更options時不重建, 未完成者重建一次', async function() {
+            //spec: options「內容使echarts拋錯者, 其後變更options時以新內容重建圖表而恢復」, 給lazyUpdate者亦同; 沒有該函數時echarts以16毫秒之計時器代替幀
+            let raf = window.requestAnimationFrame
+            delete window.requestAnimationFrame
+            try {
+                let wait = () => new Promise((resolve) => setTimeout(resolve, 16)) //同時長之計時器依登記順序執行, 故晚於echarts與元件先前登記者
+
+                //完成者
+                let nUpdated = 0
+                let { vm } = mount({ o: genOptions() }, (d) => ({ options: d.o, updateOptions: { lazyUpdate: true } }), () => ({ updated: () => nUpdated++ }))
+                assert.deepEqual(errors, [])
+                await wait()
+                assert.equal(nUpdated, 1)
+                vm.o = genOptions(['line'])
+                await vm.$nextTick()
+                await wait()
+                assert.equal(env.records.length, 1)
+                assert.equal(last().chart.getOption().series[0].type, 'line')
+
+                //未完成者
+                vm.o = genOptions()
+                await vm.$nextTick()
+                dropPending()
+                await wait()
+                assert.equal(env.records.length, 1) //未變更者不重建
+                vm.o = genOptions(['line'])
+                await vm.$nextTick()
+                assert.equal(env.records.length, 2)
+                await wait()
+                assert.equal(last().chart.getOption().series[0].type, 'line')
+            }
+            finally {
+                window.requestAnimationFrame = raf
+            }
+        })
+
         itc('給lazyUpdate與silent者echarts恆不送出updated, 不據以重建; 於下一幀之前已重建或卸載者不影響新圖表', async function() {
             let { vm } = mount({ o: genOptions(), t: '', u: { lazyUpdate: true, silent: true } }, (d) => ({ options: d.o, theme: d.t, updateOptions: d.u }))
             await nextFrame()

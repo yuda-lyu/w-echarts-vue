@@ -74,10 +74,10 @@
 ## R8 重建圖表一律以`nRebuild`要求;`setOption`曾拋錯之圖表於下次更新時重建
 
 - **規則**:①要重建圖表者只累加`nRebuild`,由其watcher呼叫`reinit`,不直接呼叫`reinit`;`nRebuild`之watcher須列於會累加它之各watcher之後,Vue依建立順序執行,故同一批內之多項變更只重建一次,仍於該批內完成,重建途中又變更者於同一批內再重建而不遺漏.②`setOption`一律經`applyOptions`:呼叫前記`failed`為true,完成才改為false;`updateChart`遇`failed`為true者改為要求重建.
-  ③`updateOptions`給`lazyUpdate: true`者,ECharts於下一幀才套用,其拋錯不經`applyOptions`,由`checkLazy`判定:ECharts套用完成即送出`updated`,拋錯者不送,故於該幀之後仍未收到者記`failed`為true(ECharts之幀迴圈先登記,本處之函數於其後執行).於該判定之前即再更新者(例如使用端於拋錯時隨即改`options`),把`lazyUpdate`改以存取器傳入:ECharts停在處理中時於讀取設定之前即返回,未被讀取即表示本次被略過,立即累加`nRebuild`.未給`lazyUpdate`者之路徑與傳入之物件皆不變.
+  ③`updateOptions`給`lazyUpdate: true`者,ECharts於下一幀才套用,其拋錯不經`applyOptions`,由`checkLazy`判定:ECharts套用完成即送出`updated`,拋錯者不送,故於該幀之後仍未收到者記`failed`為true(ECharts之幀迴圈先登記,本處之函數於其後執行);沒有`requestAnimationFrame`之環境(例如預設之jsdom),ECharts以16毫秒之計時器代替幀,本處亦以計時器代之,延遲不可短於16毫秒.於該判定之前即再更新者(例如使用端於拋錯時隨即改`options`),把`lazyUpdate`改以存取器傳入:ECharts停在處理中時於讀取設定之前即返回,未被讀取即表示本次被略過,立即累加`nRebuild`.未給`lazyUpdate`者之路徑與傳入之物件皆不變.
 - **延後套用之量測**(2026-12-31,真瀏覽器;21種輸入×掛載時或更新時×換新物件或原物件內補正,延後與否各84格):改前延後者20格未恢復;改後與未延後者相同,只餘1格(`series.coordinateSystem`為未知名稱者,ECharts只警告而不拋錯,原物件內移除該鍵不會被合併更新移除,屬R2之既定行為).
 - **為何須重建**:ECharts於套用設定時拋錯(缺座標軸、未知之元件類型等)後停在處理中之狀態,同一實例其後之`setOption`皆被略過;於繪製時拋錯者(使用端之格式化函數拋錯)雖可續用,由外部分不出是哪一種,故一律重建.
-- **刻意之界限**:`updateOptions`同時給`lazyUpdate: true`與`silent: true`者,ECharts不送出`updated`,拋錯後實例仍可用者(例如格式化函數拋錯)不重建,停在處理中者照常重建.`manualUpdate`為true者由使用端自行更新,元件不自動恢復;使用端直接對`getChart()`所得實例呼叫`setOption`而拋錯者,元件無從得知.
+- **刻意之界限**:`updateOptions`同時給`lazyUpdate: true`與`silent: true`者,ECharts不送出`updated`,拋錯後實例仍可用者(例如格式化函數拋錯)不重建,停在處理中者照常重建.使用端於延後套用之同一幀內以`getChart().off('updated')`清除全部`updated`之監聽者,判定用之監聽(與元件自己之轉發)一併被清除,該次記為失敗,後果為下次變更`options`時多重建一次,不另防範(同時給`silent: true`者本就不判定).`manualUpdate`為true者由使用端自行更新,元件不自動恢復;使用端直接對`getChart()`所得實例呼叫`setOption`而拋錯者,元件無從得知.
 - **盤點指令**:`git grep -nE "nRebuild|reinit\(" -- src/components/WEchartsVue.vue`,預期10筆(註解3、宣告1、累加4、watcher 1、呼叫`reinit`1);`git grep -n "applyOptions" -- src`,預期3筆(定義1,`init`、`updateChart`各1).
 - **對應測試**:`unit-WEchartsVue`之〈setOption拋錯後之恢復〉〈theme與initOptions〉;`e2e-WEchartsVue`之拋錯恢復案、延後套用而拋錯之兩案與首次繪製案.
 
